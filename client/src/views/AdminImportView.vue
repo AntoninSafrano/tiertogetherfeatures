@@ -18,7 +18,7 @@ const route = useRoute()
 const router = useRouter()
 const { user, fetchUser } = useAuth()
 
-const ADMIN_EMAILS = new Set(['antonin.safrano@gmail.com', 'wingsoffeed95@gmail.com'])
+const ADMIN_EMAILS = new Set(['antonin.safrano@gmail.com', 'antonin.safrano22@gmail.com', 'wingsoffeed95@gmail.com'])
 const CATEGORIES = ['Gaming', 'Food', 'Anime', 'Music', 'Movies', 'Sports', 'Other']
 
 const isAdmin = computed(() => !!user.value && ADMIN_EMAILS.has(user.value.email.toLowerCase()))

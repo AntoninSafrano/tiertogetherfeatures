@@ -5,7 +5,7 @@ import { useAuth } from '@/composables/useAuth'
 import { Copy } from 'lucide-vue-next'
 import { ref } from 'vue'
 
-const ADMIN_EMAILS = new Set(['antonin.safrano@gmail.com', 'wingsoffeed95@gmail.com'])
+const ADMIN_EMAILS = new Set(['antonin.safrano@gmail.com', 'antonin.safrano22@gmail.com', 'wingsoffeed95@gmail.com'])
 const { user, fetchUser } = useAuth()
 const isAdmin = computed(() => !!user.value && ADMIN_EMAILS.has(user.value.email.toLowerCase()))
 const copied = ref(false)

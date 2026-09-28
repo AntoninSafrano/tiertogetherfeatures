@@ -38,7 +38,7 @@ interface ReportItem {
   reporter: { _id: string; displayName: string; email: string } | null
 }
 
-const ADMIN_EMAILS = new Set(['antonin.safrano@gmail.com', 'wingsoffeed95@gmail.com'])
+const ADMIN_EMAILS = new Set(['antonin.safrano@gmail.com', 'antonin.safrano22@gmail.com', 'wingsoffeed95@gmail.com'])
 const REASON_LABELS: Record<string, string> = {
   inappropriate: 'Inapproprié',
   spam: 'Spam',

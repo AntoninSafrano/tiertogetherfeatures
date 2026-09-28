@@ -8,6 +8,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3001
+      - NODE_OPTIONS=--max-http-header-size=524288
       - MONGODB_URI=mongodb://mongo:27017/tiertogether
       - CLIENT_URL=https://${DOMAIN}
       - JWT_SECRET=${JWT_SECRET}

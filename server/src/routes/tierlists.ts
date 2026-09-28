@@ -23,6 +23,7 @@ const writeLimiter = rateLimit({
 // Admin allowlist — shared by /api/tierlists/stats and /api/admin/import-tiermaker.
 const ADMIN_EMAILS = new Set([
   'antonin.safrano@gmail.com',
+  'antonin.safrano22@gmail.com',
   'wingsoffeed95@gmail.com',
 ])
 
