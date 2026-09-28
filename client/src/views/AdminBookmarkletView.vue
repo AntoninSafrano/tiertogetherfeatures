@@ -72,6 +72,15 @@ async function copySnippet() {
   copied.value = true
   setTimeout(() => { copied.value = false }, 2000)
 }
+
+const bookmarkletCopied = ref(false)
+async function copyBookmarklet() {
+  try {
+    await navigator.clipboard.writeText(BOOKMARKLET)
+  } catch { /* clipboard peut échouer hors HTTPS — l'utilisateur peut toujours glisser le bouton */ }
+  bookmarkletCopied.value = true
+  setTimeout(() => { bookmarkletCopied.value = false }, 4000)
+}
 </script>
 
 <template>
@@ -124,15 +133,22 @@ async function copySnippet() {
             ou glisse-le dans ta barre de favoris. Ensuite, sur n'importe quelle page TierMaker,
             clique ce favori. <span class="text-foreground-subtle">(Note : Chrome récent peut bloquer le drag — passe par Option A si c'est le cas.)</span>
           </p>
-          <div class="mt-4">
+          <div class="mt-4 flex items-center gap-3">
             <a
               :href="BOOKMARKLET"
-              class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover transition-colors"
-              @click.prevent="null"
+              class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover transition-colors cursor-grab"
+              title="Glisse-moi dans ta barre de favoris"
+              @click.prevent="copyBookmarklet"
             >
               📥 Import TierMaker → TT
             </a>
+            <span v-if="bookmarkletCopied" class="text-xs font-medium text-primary">
+              Copié ! Colle-le comme nouveau favori (URL), puis clique-le sur une page TierMaker.
+            </span>
           </div>
+          <p class="mt-2 text-xs text-foreground-subtle">
+            Ce bouton ne s'utilise pas ici : <b>glisse-le</b> dans tes favoris (ou clique pour le copier), puis clique le favori <b>depuis une page tiermaker.com</b>. Si ça bloque, utilise l'Option A ci-dessus.
+          </p>
         </section>
       </template>
     </main>
