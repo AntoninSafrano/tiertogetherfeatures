@@ -1,0 +1,64 @@
+# Environnement de DEV local (ne sert pas en prod).
+#   Lancer :   docker compose -f docker-compose.dev.yml up --build
+#   App :      http://localhost:5173   (API sur http://localhost:3001)
+#   Arrêter :  docker compose -f docker-compose.dev.yml down
+#
+# Le code est monté depuis le Mac : toute modif dans client/, server/ ou shared/
+# recharge automatiquement. Les node_modules restent dans des volumes Docker
+# (binaires Linux), séparés de ceux du Mac.
+name: tiertogether-dev
+
+x-node: &node
+  build:
+    context: .
+    dockerfile: Dockerfile.dev
+  image: tiertogether-dev
+  volumes:
+    - ./shared:/app/shared
+    - ./server:/app/server
+    - ./client:/app/client
+    - ./tsconfig.base.json:/app/tsconfig.base.json:ro
+    - node_modules:/app/node_modules
+    - server_node_modules:/app/server/node_modules
+    - client_node_modules:/app/client/node_modules
+    - shared_node_modules:/app/shared/node_modules
+
+services:
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo-data:/data/db
+    ports:
+      # 27018 côté Mac pour ne pas entrer en conflit avec le mongod Homebrew (27017)
+      - "127.0.0.1:27018:27017"
+
+  server:
+    <<: *node
+    command: npm run dev --workspace=server
+    env_file: server/.env
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/tiertogether
+      CLIENT_URL: http://localhost:5173
+      NODE_ENV: development
+      PORT: "3001"
+    ports:
+      - "3001:3001"
+    depends_on:
+      - mongo
+
+  client:
+    <<: *node
+    command: npm run dev --workspace=client -- --host 0.0.0.0
+    environment:
+      VITE_PROXY_TARGET: http://server:3001
+    ports:
+      - "5173:5173"
+    depends_on:
+      - server
+
+volumes:
+  mongo-data:
+  node_modules:
+  server_node_modules:
+  client_node_modules:
+  shared_node_modules:
