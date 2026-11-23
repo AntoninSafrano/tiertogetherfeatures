@@ -4,6 +4,7 @@ import { env } from '../config/env'
 import { TierListModel } from '../models/TierList'
 import { randomUUID } from 'crypto'
 import { DEFAULT_TIERS } from '@tiertogether/shared'
+import { TEMPLATES_NOV2026 } from './templates/nov2026'
 
 // ─── Source adapters ────────────────────────────────────────────
 // Each template declares where its pool items come from. No Google
@@ -20,17 +21,26 @@ type SourceSpec =
   | { kind: 'steam'; games: Array<{ label: string; appId: number }> }
   | { kind: 'wiki-fr-pages'; pages: Array<{ label: string; page: string; imageUrl?: string }>; thumbSize?: number }
   | { kind: 'curated'; items: Array<{ label: string; imageUrl: string }> }
+  // Resolve anime by title search (avoids hard-coding MAL ids)
+  | { kind: 'jikan-search-chars'; query: string; limit?: number }
+  // Resolve Steam games by name via the public store search
+  | { kind: 'steam-search'; names: string[] }
+  // Flags from flagcdn.com by ISO 3166-1 alpha-2 code
+  | { kind: 'flags'; countries: Array<{ label: string; code: string }> }
 
-interface TierRowSpec {
+export interface TierRowSpec {
   id: string
   label: string
   color: string
 }
 
-interface Template {
+export type { SourceSpec }
+
+export interface Template {
   title: string
   category: string
   source: SourceSpec
+  batch?: string // run only one batch with --batch=<name>
   rows?: TierRowSpec[] // override DEFAULT_TIERS when the template needs custom labels
 }
 
@@ -99,10 +109,16 @@ async function fetchPokemon(ids: number[]): Promise<Array<{ label: string; image
       const d = await fetchJson<any>(`https://pokeapi.co/api/v2/pokemon/${id}`)
       const art: string | undefined = d.sprites?.other?.['official-artwork']?.front_default
       if (art) {
-        items.push({
-          label: String(d.name).charAt(0).toUpperCase() + String(d.name).slice(1),
-          imageUrl: art,
-        })
+        // Prefer the French name from the species endpoint (site is FR-first).
+        let label = String(d.name).charAt(0).toUpperCase() + String(d.name).slice(1)
+        try {
+          const sp = await fetchJson<any>(`https://pokeapi.co/api/v2/pokemon-species/${d.species?.name ?? id}`)
+          const fr = (sp.names || []).find((n: any) => n.language?.name === 'fr')?.name
+          if (fr) label = fr
+        } catch {
+          /* keep English name */
+        }
+        items.push({ label, imageUrl: art })
       }
     } catch (err) {
       console.warn(`[Seed] pokeapi #${id} failed:`, (err as Error).message)
@@ -201,11 +217,20 @@ async function fetchWikipediaFrPages(
       url.searchParams.set('prop', 'pageimages')
       url.searchParams.set('format', 'json')
       url.searchParams.set('pithumbsize', String(thumbSize))
-      url.searchParams.set('titles', p.page)
+      // "en:Title" targets English Wikipedia directly
+      if (p.page.startsWith('en:')) url.host = 'en.wikipedia.org'
+      url.searchParams.set('titles', p.page.replace(/^en:/, ''))
       url.searchParams.set('redirects', '1')
       const d = await fetchJson<any>(url.toString())
       const pageEntry = Object.values(d?.query?.pages || {})[0] as any
-      const src = pageEntry?.thumbnail?.source as string | undefined
+      let src = pageEntry?.thumbnail?.source as string | undefined
+      if (!src) {
+        // Fallback: same title on English Wikipedia (often has a free image FR lacks)
+        url.host = 'en.wikipedia.org'
+        const en = await fetchJson<any>(url.toString())
+        const enEntry = Object.values(en?.query?.pages || {})[0] as any
+        src = enEntry?.thumbnail?.source
+      }
       if (src) {
         out.push({ label: p.label, imageUrl: src })
       } else {
@@ -219,8 +244,45 @@ async function fetchWikipediaFrPages(
   return out
 }
 
+async function fetchJikanSearchChars(query: string, limit = 20): Promise<Array<{ label: string; imageUrl: string }>> {
+  type Resp = { data: Array<{ mal_id: number; title: string; members?: number }> }
+  const d = await fetchJson<Resp>(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(query)}&limit=5&order_by=members&sort=desc`)
+  const hit = d.data?.[0]
+  if (!hit) throw new Error(`Jikan: no anime for "${query}"`)
+  console.log(`[Seed]   jikan "${query}" → #${hit.mal_id} ${hit.title}`)
+  await sleep(1000)
+  return fetchJikanCharacters(hit.mal_id, limit)
+}
+
+async function fetchSteamSearch(names: string[]): Promise<Array<{ label: string; imageUrl: string }>> {
+  const games: Array<{ label: string; appId: number }> = []
+  for (const name of names) {
+    try {
+      type Resp = { items?: Array<{ id: number; name: string; type: string }> }
+      const d = await fetchJson<Resp>(
+        `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(name)}&l=french&cc=FR`,
+      )
+      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+      const items = (d.items || []).filter(i => i.type === 'app')
+      const hit = items.find(i => norm(i.name) === norm(name)) || items[0]
+      if (hit) games.push({ label: name, appId: hit.id })
+      else console.warn(`[Seed] steam search "${name}": no result, skipped`)
+    } catch (err) {
+      console.warn(`[Seed] steam search "${name}" failed:`, (err as Error).message)
+    }
+    await sleep(300)
+  }
+  return fetchSteamCovers(games)
+}
+
 async function fetchSource(src: SourceSpec): Promise<Array<{ label: string; imageUrl: string }>> {
   switch (src.kind) {
+    case 'jikan-search-chars':
+      return fetchJikanSearchChars(src.query, src.limit ?? 20)
+    case 'steam-search':
+      return fetchSteamSearch(src.names)
+    case 'flags':
+      return src.countries.map(c => ({ label: c.label, imageUrl: `https://flagcdn.com/w320/${c.code.toLowerCase()}.png` }))
     case 'jikan-chars':
       return fetchJikanCharacters(src.malId, src.limit ?? 20)
     case 'jikan-top-anime':
@@ -809,7 +871,18 @@ async function seed() {
   let skipped = 0
   let failed = 0
 
-  for (const template of TEMPLATES) {
+  // --batch=<name> runs only the templates of that batch ("base" = untagged originals)
+  const batchArg = process.argv.find(a => a.startsWith('--batch='))?.split('=')[1]
+  const all = [...TEMPLATES, ...TEMPLATES_NOV2026]
+  // --only=Titre1|Titre2 restricts to exact titles (handy with --force to rebuild a few lists)
+  const onlyArg = process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length)
+  const only = onlyArg ? new Set(onlyArg.split('|')) : null
+  const selected = all
+    .filter(t => !batchArg || (t.batch ?? 'base') === batchArg)
+    .filter(t => !only || only.has(t.title))
+  console.log(`[Seed] ${selected.length} template(s) selected${batchArg ? ` (batch=${batchArg})` : ''}`)
+
+  for (const template of selected) {
     const roomId = templateRoomId(template.title)
     const existing = await TierListModel.findOne({ roomId })
 
