@@ -5,6 +5,7 @@ import { TierListModel } from '../models/TierList'
 import { randomUUID } from 'crypto'
 import { DEFAULT_TIERS } from '@tiertogether/shared'
 import { TEMPLATES_NOV2026 } from './templates/nov2026'
+import { TEMPLATES_DEC2026 } from './templates/dec2026'
 
 // ─── Source adapters ────────────────────────────────────────────
 // Each template declares where its pool items come from. No Google
@@ -873,7 +874,7 @@ async function seed() {
 
   // --batch=<name> runs only the templates of that batch ("base" = untagged originals)
   const batchArg = process.argv.find(a => a.startsWith('--batch='))?.split('=')[1]
-  const all = [...TEMPLATES, ...TEMPLATES_NOV2026]
+  const all = [...TEMPLATES, ...TEMPLATES_NOV2026, ...TEMPLATES_DEC2026]
   // --only=Titre1|Titre2 restricts to exact titles (handy with --force to rebuild a few lists)
   const onlyArg = process.argv.find(a => a.startsWith('--only='))?.slice('--only='.length)
   const only = onlyArg ? new Set(onlyArg.split('|')) : null

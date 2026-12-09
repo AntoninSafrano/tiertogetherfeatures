@@ -6,7 +6,7 @@ import { UserCircle, LogIn } from 'lucide-vue-next'
 
 const { t } = useI18n()
 
-const props = defineProps<{ roomId: string }>()
+const props = defineProps<{ roomId: string; initialError?: string }>()
 const emit = defineEmits<{
   ready: [payload: { username: string; avatar: string; isGuest: boolean }]
 }>()
@@ -14,15 +14,15 @@ const emit = defineEmits<{
 const { user, fetchUser, loginWithGoogle, isLoading: authLoading } = useAuth()
 
 const guestName = ref('')
-const guestError = ref('')
+const guestError = ref(props.initialError || '')
 const checking = ref(true)
 
 onMounted(async () => {
   await fetchUser()
   checking.value = false
 
-  // Auto-skip if already logged in via Google
-  if (user.value) {
+  // Auto-skip if already logged in (unless the server just refused the name)
+  if (user.value && !props.initialError) {
     emit('ready', {
       username: user.value.displayName,
       avatar: user.value.avatar,
@@ -33,9 +33,15 @@ onMounted(async () => {
 
   // Auto-rejoin if guest name is saved for this room
   const saved = localStorage.getItem('tt-guest-name')
-  if (saved) {
+  if (saved && !props.initialError) {
     guestName.value = saved
     emit('ready', { username: saved, avatar: '', isGuest: true })
+    return
+  }
+  // First visit: suggest a pseudo so joining is one click (still editable)
+  if (!guestName.value) {
+    const animals = ['Panda', 'Renard', 'Loutre', 'Hibou', 'Koala', 'Lynx', 'Faucon', 'Castor']
+    guestName.value = `${animals[Math.floor(Math.random() * animals.length)]}${Math.floor(10 + Math.random() * 90)}`
   }
 })
 
@@ -52,7 +58,7 @@ function continueAsGuest() {
 
 function signInWithGoogle() {
   // Save current room URL so App.vue can redirect back after OAuth
-  localStorage.setItem('tt-redirect-after-login', `/room/${props.roomId}`)
+  sessionStorage.setItem('postLoginNext', `/room/${props.roomId}`)
   loginWithGoogle()
 }
 </script>
@@ -128,6 +134,14 @@ function signInWithGoogle() {
           >
             {{ $t('gate.continueGuest') }}
           </button>
+
+          <p class="text-center text-xs text-foreground-subtle">
+            {{ $t('gate.haveAccount') }}
+            <router-link
+              :to="{ name: 'auth', query: { next: `/room/${roomId}` } }"
+              class="font-medium text-primary hover:underline"
+            >{{ $t('gate.emailLogin') }}</router-link>
+          </p>
         </div>
       </div>
     </div>

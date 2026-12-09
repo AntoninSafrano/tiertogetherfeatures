@@ -201,31 +201,31 @@ async function exportImage() {
 <template>
   <div class="flex flex-wrap items-center gap-2 justify-between rounded-md border border-border-hover bg-surface/80 px-2 sm:px-4 py-2">
     <!-- Left zone: Admin Controls (host only) -->
-    <div v-if="store.isHost" class="flex items-center gap-3">
-      <span class="font-mono text-[10px] font-medium tracking-wider text-foreground-muted uppercase">
+    <div v-if="store.isHost" class="flex flex-wrap items-center gap-1 sm:gap-3">
+      <span class="hidden sm:inline font-mono text-[10px] font-medium tracking-wider text-foreground-muted uppercase">
         {{ $t('toolbar.admin') }}
       </span>
 
       <button
-        class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-foreground-muted transition-colors hover:bg-red-500/10 hover:text-red-400"
+        class="inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-xs font-medium text-foreground-muted transition-colors hover:bg-red-500/10 hover:text-red-400"
         @click="resetRankings"
       >
         <RotateCcw class="h-3.5 w-3.5" />
-        <span class="hidden sm:inline">{{ $t('toolbar.resetAll') }}</span>
+        <span class="text-[10px] leading-tight sm:text-xs whitespace-nowrap">{{ $t('toolbar.resetAll') }}</span>
       </button>
 
       <button
-        class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-foreground-muted transition-colors hover:bg-orange-500/10 hover:text-orange-400"
+        class="inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-xs font-medium text-foreground-muted transition-colors hover:bg-orange-500/10 hover:text-orange-400"
         @click="store.toggleLock()"
       >
         <Lock v-if="store.isLocked" class="h-3.5 w-3.5" />
         <Unlock v-else class="h-3.5 w-3.5" />
-        <span class="hidden sm:inline">{{ store.isLocked ? $t('toolbar.unlock') : $t('toolbar.lock') }}</span>
+        <span class="text-[10px] leading-tight sm:text-xs whitespace-nowrap">{{ store.isLocked ? $t('toolbar.unlock') : $t('toolbar.lock') }}</span>
       </button>
 
       <button
         :class="[
-          'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+          'inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors',
           store.isFocusMode
             ? 'bg-primary/20 text-primary ring-1 ring-primary/50'
             : 'text-foreground-muted hover:bg-primary/10 hover:text-primary',
@@ -233,12 +233,12 @@ async function exportImage() {
         @click="store.toggleFocusMode()"
       >
         <Maximize class="h-3.5 w-3.5" />
-        <span class="hidden sm:inline">{{ $t('toolbar.focusMode') }}</span>
+        <span class="text-[10px] leading-tight sm:text-xs whitespace-nowrap">{{ $t('toolbar.focusMode') }}</span>
       </button>
 
       <button
         :class="[
-          'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+          'inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors',
           store.isVoteMode
             ? 'bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/50'
             : store.twitchConnected
@@ -248,14 +248,14 @@ async function exportImage() {
         @click="store.toggleVoteMode()"
       >
         <Vote class="h-3.5 w-3.5" />
-        <span class="hidden sm:inline">{{ store.isVoteMode ? $t('toolbar.stopVote') : $t('toolbar.voteMode') }}</span>
+        <span class="text-[10px] leading-tight sm:text-xs whitespace-nowrap">{{ store.isVoteMode ? $t('toolbar.stopVote') : $t('toolbar.voteMode') }}</span>
       </button>
 
       <!-- Twitch chat bridge -->
       <div class="relative">
         <button
           :class="[
-            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+            'inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors',
             store.twitchConnected
               ? 'bg-[#9146FF]/20 text-[#bf94ff] ring-1 ring-[#9146FF]/50'
               : 'text-foreground-muted hover:bg-[#9146FF]/10 hover:text-[#bf94ff]',
@@ -263,7 +263,7 @@ async function exportImage() {
           @click.stop="showTwitchMenu = !showTwitchMenu; showThemeMenu = false"
         >
           <Twitch class="h-3.5 w-3.5" />
-          <span class="hidden sm:inline">{{ store.twitchConnected ? store.twitchChannel : 'Twitch' }}</span>
+          <span class="text-[10px] leading-tight sm:text-xs whitespace-nowrap">{{ store.twitchConnected ? store.twitchChannel : 'Twitch' }}</span>
         </button>
         <div
           v-if="showTwitchMenu"
@@ -352,11 +352,11 @@ async function exportImage() {
       <!-- Theme picker -->
       <div class="relative">
         <button
-          class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-foreground-muted transition-colors hover:bg-purple-500/10 hover:text-purple-400"
+          class="inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-xs font-medium text-foreground-muted transition-colors hover:bg-purple-500/10 hover:text-purple-400"
           @click.stop="showThemeMenu = !showThemeMenu; showTwitchMenu = false"
         >
           <Palette class="h-3.5 w-3.5" />
-          <span class="hidden sm:inline">{{ $t('toolbar.theme') }}</span>
+          <span class="text-[10px] leading-tight sm:text-xs whitespace-nowrap">{{ $t('toolbar.theme') }}</span>
         </button>
         <div
           v-if="showThemeMenu"
@@ -392,7 +392,7 @@ async function exportImage() {
         @click="showPublishModal = true"
       >
         <Upload class="h-3.5 w-3.5" />
-        <span class="hidden sm:inline">{{ $t('toolbar.publish') }}</span>
+        <span class="text-[10px] leading-tight sm:text-xs whitespace-nowrap">{{ $t('toolbar.publish') }}</span>
       </button>
 
     <button
@@ -401,7 +401,7 @@ async function exportImage() {
       @click="exportImage"
     >
       <Download class="h-3.5 w-3.5" />
-      <span class="hidden sm:inline">{{ isExporting ? $t('toolbar.exporting') : $t('toolbar.export') }}</span>
+      <span class="text-[10px] leading-tight sm:text-xs whitespace-nowrap">{{ isExporting ? $t('toolbar.exporting') : $t('toolbar.export') }}</span>
     </button>
     </div>
 

@@ -52,7 +52,7 @@ async function createRoom() {
   } else {
     errorPopup.value = {
       title: t('create.createFailedTitle'),
-      description: t('create.createFailedDesc'),
+      description: res.error || t('create.createFailedDesc'),
       retry: createRoom,
     }
   }
@@ -74,11 +74,13 @@ async function joinRoom() {
   isLoading.value = false
   if (res.success && res.roomId) {
     router.push({ name: 'room', params: { id: res.roomId } })
+  } else if (res.code === 'published' && res.tierListId) {
+    router.push({ name: 'tierlist-view', params: { id: res.tierListId } })
   } else {
-    const isNotFound = res.error === 'Room introuvable'
+    const isNotFound = res.code === 'not-found'
     errorPopup.value = {
       title: isNotFound ? t('create.notFoundTitle') : t('create.joinFailedTitle'),
-      description: isNotFound ? t('create.notFoundDesc') : t('create.joinFailedDesc'),
+      description: isNotFound ? t('create.notFoundDesc') : (res.error || t('create.joinFailedDesc')),
       retry: joinRoom,
     }
   }

@@ -102,3 +102,7 @@ body {
 .fade-leave-to {
   opacity: 0;
 }
+
+/* Horizontal chip rows on mobile scroll without a visible scrollbar */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

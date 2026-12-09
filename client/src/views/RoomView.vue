@@ -18,6 +18,8 @@ const { socket } = useSocket()
 
 const roomId = route.params.id as string
 const error = ref<string | null>(null)
+const gateError = ref('')
+const gateKey = ref(0)
 const isLoading = ref(false)
 const isSolo = roomId === 'solo' || roomId === 'demo' // 'demo' kept for old bookmarks
 const gateResolved = ref(false)
@@ -155,10 +157,20 @@ async function onGateReady(payload: { username: string; avatar: string; isGuest:
   isLoading.value = false
 
   if (res.success) {
+    gateError.value = ''
     gateResolved.value = true
     bindChatListeners()
+  } else if (res.code === 'published' && res.tierListId) {
+    // Published lists are templates: open the public page where
+    // "Utiliser comme modèle" creates a personal copy.
+    router.replace({ name: 'tierlist-view', params: { id: res.tierListId } })
+  } else if (res.code === 'name-taken') {
+    // Back to the gate with the saved pseudo cleared so they can pick another
+    localStorage.removeItem('tt-guest-name')
+    gateError.value = res.error || ''
+    gateKey.value++
   } else {
-    if (res.error === 'Room introuvable') {
+    if (res.code === 'not-found') {
       error.value = t('room.notFoundError')
     } else if (res.error) {
       error.value = res.error
@@ -179,7 +191,9 @@ function goHome() {
   <!-- Gate: shown before joining the room -->
   <RoomEntryGate
     v-if="!isSolo && !gateResolved"
+    :key="gateKey"
     :room-id="roomId"
+    :initial-error="gateError"
     @ready="onGateReady"
   />
 

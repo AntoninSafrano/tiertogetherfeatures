@@ -1,14 +1,27 @@
 import { Router } from 'express'
 import type { Request, Response } from 'express'
-import jwt from 'jsonwebtoken'
+import crypto from 'crypto'
 import rateLimit from 'express-rate-limit'
 import { TierListModel } from '../models/TierList'
 import { UserModel } from '../models/User'
 import { ReportModel } from '../models/Report'
 import { containsBannedWord } from '../middleware/moderation'
-import { env } from '../config/env'
+import { getRequestUserId } from '../lib/authToken'
 
 const router = Router()
+
+// Every `:id` accepts either a bare Mongo id or a "slug-<24hex>" URL segment.
+// Normalising here means malformed ids answer 404 instead of crashing the
+// handler with a Mongoose CastError (500).
+router.param('id', (req, res, next, id) => {
+  const m = String(id).match(/([a-fA-F0-9]{24})$/)
+  if (!m) {
+    res.status(404).json({ error: 'Tier list introuvable' })
+    return
+  }
+  req.params.id = m[1]!
+  next()
+})
 
 // Per-IP rate limits for write-ish public endpoints (anonymous clone, vote,
 // report). Tight enough to block abuse but won't bother real usage.
@@ -36,16 +49,31 @@ const ALLOWED_CATEGORIES = new Set(['Gaming', 'Food', 'Anime', 'Music', 'Movies'
 
 const IMAGE_URL_RE = /^https:\/\/res\.cloudinary\.com\/dnbnhjbyy\//
 
-// Auth middleware helper
-function getUserId(req: Request): string | null {
-  const token = req.cookies?.token
-  if (!token) return null
+// Auth helper — validates the JWT and that the session wasn't revoked
+function getUserId(req: Request): Promise<string | null> {
+  return getRequestUserId(req)
+}
+
+/** Strict https URL check for cover images (no javascript:, data:, http:). */
+function isSafeImageUrl(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > 1000) return false
   try {
-    const decoded = jwt.verify(token, env.JWT_SECRET) as { userId: string }
-    return decoded.userId
+    const u = new URL(v)
+    return u.protocol === 'https:'
   } catch {
-    return null
+    return false
   }
+}
+
+async function generateUniqueRoomId(): Promise<string> {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const len = attempt < 5 ? 6 : 8
+    let id = ''
+    for (let i = 0; i < len; i++) id += alphabet[crypto.randomInt(alphabet.length)]
+    if (!await TierListModel.exists({ roomId: id })) return id
+  }
+  throw new Error('Could not allocate a room id')
 }
 
 async function isAdmin(userId: string | null): Promise<boolean> {
@@ -57,76 +85,169 @@ async function isAdmin(userId: string | null): Promise<boolean> {
 const REPORT_REASONS = new Set(['inappropriate', 'spam', 'copyright', 'duplicate', 'other'])
 const PUBLISH_LIMIT_PER_DAY = 5
 
-// GET /api/tierlists/public
+/**
+ * Everything a list must satisfy to be (or stay) public. Shared by the
+ * publish endpoint and PATCH, so editing a title or flipping visibility
+ * can't bypass moderation, de-duplication or the daily quota.
+ */
+async function publishProblem(
+  tierList: any,
+  userId: string,
+  rawTitle: string,
+): Promise<{ status: number; error: string } | null> {
+  const title = (rawTitle || '').trim()
+  if (title.length < 3 || title.length > 80) {
+    return { status: 400, error: 'Le titre doit faire entre 3 et 80 caractères.' }
+  }
+  if (containsBannedWord(title)) {
+    return { status: 400, error: 'Le titre contient des mots interdits.' }
+  }
+  const titleRe = new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+  const duplicate = await TierListModel.findOne({
+    _id: { $ne: tierList._id },
+    isPublic: true,
+    title: { $regex: titleRe },
+  }).select('_id').lean()
+  if (duplicate) {
+    return { status: 409, error: 'Une tier list publique avec ce titre existe déjà. Renomme-la avant de publier.' }
+  }
+  const totalItems =
+    (tierList.pool?.length || 0) +
+    (tierList.rows || []).reduce((sum: number, r: any) => sum + (r.items?.length || 0), 0)
+  if (totalItems < 5) {
+    return { status: 400, error: 'Au moins 5 éléments sont requis pour publier.' }
+  }
+  if (!tierList.isPublic && !await isAdmin(userId)) {
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
+    const recent = await TierListModel.countDocuments({
+      authorId: userId,
+      isPublic: true,
+      updatedAt: { $gte: dayAgo },
+      _id: { $ne: tierList._id },
+    })
+    if (recent >= PUBLISH_LIMIT_PER_DAY) {
+      return { status: 429, error: `Limite atteinte : ${PUBLISH_LIMIT_PER_DAY} publications max par 24h. Réessaie plus tard.` }
+    }
+  }
+  return null
+}
+
+/**
+ * Who may publish/edit/delete a list: its author, an admin, or — for a room
+ * nobody has claimed yet — the logged-in user that created it (ownerId is
+ * set to the user id by /clone). Lists without author that are already
+ * public (system templates) can no longer be claimed by any visitor.
+ */
+async function canManage(tierList: any, userId: string): Promise<boolean> {
+  if (tierList.authorId) return tierList.authorId === userId || await isAdmin(userId)
+  if (tierList.isPublic) return isAdmin(userId)
+  return tierList.ownerId === userId || await isAdmin(userId)
+}
+
+// GET /api/tierlists/public?sort=&category=&search=&page=&limit=
+// Returns lightweight cards (no rows/pool/voters/roomId) — the explore grid
+// only needs a cover, a title and counters. Paginated so every public list
+// is reachable (the old hard cap of 200 hid the rest).
 router.get('/api/tierlists/public', async (req: Request, res: Response) => {
   try {
-    const { sort = 'downloads', category, search } = req.query
-    const filter: any = { isPublic: true }
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'downloads'
+    const category = typeof req.query.category === 'string' ? req.query.category : ''
+    const search = typeof req.query.search === 'string' ? req.query.search : ''
+    const page = Math.max(1, Math.min(500, parseInt(String(req.query.page ?? '1'), 10) || 1))
+    const limit = Math.max(1, Math.min(60, parseInt(String(req.query.limit ?? '24'), 10) || 24))
 
-    if (category && category !== 'All') {
+    const filter: any = { isPublic: true }
+    if (category && category !== 'All' && ALLOWED_CATEGORIES.has(category)) {
       filter.category = category
     }
     if (search) {
-      const sanitizedSearch = sanitize(String(search), 100)
-      const escapedSearch = sanitizedSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      filter.title = { $regex: escapedSearch, $options: 'i' }
+      const escapedSearch = sanitize(search, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      if (escapedSearch) filter.title = { $regex: escapedSearch, $options: 'i' }
     }
 
-    let sortObj: any = { downloads: -1 }
+    let sortObj: Record<string, 1 | -1> = { downloads: -1, createdAt: -1 }
     if (sort === 'recent' || sort === 'newest') sortObj = { createdAt: -1 }
-    else if (sort === 'popular') sortObj = { downloads: -1 }
+    else if (sort === 'popular') sortObj = { score: -1, downloads: -1, createdAt: -1 }
 
-    const tierlists = await TierListModel.find(filter)
-      .sort(sortObj)
-      .limit(200)
-      .lean()
-
-    // If sorting by popular, sort by (upvotes - downvotes) in memory
-    if (sort === 'popular') {
-      tierlists.sort((a: any, b: any) => {
-        const scoreA = (a.upvotes || 0) - (a.downvotes || 0)
-        const scoreB = (b.upvotes || 0) - (b.downvotes || 0)
-        return scoreB - scoreA
-      })
+    const userId = await getUserId(req)
+    const allItems = {
+      $concatArrays: [
+        { $reduce: { input: { $ifNull: ['$rows', []] }, initialValue: [], in: { $concatArrays: ['$$value', { $ifNull: ['$$this.items', []] }] } } },
+        { $ifNull: ['$pool', []] },
+      ],
     }
 
-    // Resolve author display names
-    const authorIds = [...new Set(tierlists.map((tl: any) => tl.authorId).filter(Boolean))]
+    const [tierlists, total] = await Promise.all([
+      TierListModel.aggregate([
+        { $match: filter },
+        { $addFields: { score: { $subtract: [{ $ifNull: ['$upvotes', 0] }, { $ifNull: ['$downvotes', 0] }] } } },
+        { $sort: sortObj },
+        { $skip: (page - 1) * limit },
+        { $limit: limit },
+        {
+          $project: {
+            title: 1, category: 1, downloads: 1, authorId: 1, createdAt: 1,
+            upvotes: { $ifNull: ['$upvotes', 0] },
+            downvotes: { $ifNull: ['$downvotes', 0] },
+            itemCount: { $size: allItems },
+            coverImage: {
+              $cond: [
+                { $gt: [{ $strLenCP: { $ifNull: ['$coverImage', ''] } }, 0] },
+                '$coverImage',
+                { $ifNull: [{ $first: { $map: { input: { $filter: { input: allItems, cond: { $gt: [{ $strLenCP: { $ifNull: ['$$this.imageUrl', ''] } }, 0] } } }, in: '$$this.imageUrl' } } }, ''] },
+              ],
+            },
+            userVote: userId
+              ? { $ifNull: [{ $first: { $map: { input: { $filter: { input: { $ifNull: ['$voters', []] }, cond: { $eq: ['$$this.userId', userId] } } }, in: '$$this.vote' } } }, null] }
+              : null,
+          },
+        },
+      ]),
+      TierListModel.countDocuments(filter),
+    ])
+
+    const authorIds = [...new Set(tierlists.map((tl: any) => tl.authorId).filter((id: any) => /^[a-f0-9]{24}$/i.test(id || '')))]
     const authors = authorIds.length > 0
       ? await UserModel.find({ _id: { $in: authorIds } }).select('displayName').lean()
       : []
     const authorMap = new Map(authors.map((a: any) => [a._id.toString(), a.displayName]))
 
-    // Include the user's vote if authenticated
-    const userId = getUserId(req)
-    const results = tierlists.map((tl: any) => {
-      const voters = tl.voters || []
-      const userVoter = userId ? voters.find((v: any) => v.userId === userId) : null
-      return {
+    res.json({
+      tierlists: tierlists.map((tl: any) => ({
         ...tl,
-        upvotes: tl.upvotes || 0,
-        downvotes: tl.downvotes || 0,
-        userVote: userVoter ? userVoter.vote : null,
+        _id: tl._id.toString(),
+        authorId: authorMap.has(tl.authorId) ? tl.authorId : '',
         authorDisplayName: authorMap.get(tl.authorId) || null,
-        voters: undefined, // Don't expose full voters array to client
-      }
+      })),
+      total,
+      page,
+      hasMore: page * limit < total,
     })
-
-    res.json({ tierlists: results })
   } catch (err) {
     console.error('[API] Failed to fetch public tierlists:', err)
     res.status(500).json({ error: 'Échec de la récupération des tier lists' })
   }
 })
 
-// GET /api/tierlists/featured
+// GET /api/tierlists/featured — ids/titles of the 6 most cloned lists
 router.get('/api/tierlists/featured', async (_req: Request, res: Response) => {
   try {
     const tierlists = await TierListModel.find({ isPublic: true })
       .sort({ downloads: -1 })
-      .limit(6)
+      .limit(8)
+      .select('title coverImage category downloads rows.items.imageUrl pool.imageUrl')
       .lean()
-    res.json({ tierlists })
+    res.json({
+      tierlists: tierlists.map((tl: any) => ({
+        _id: tl._id.toString(),
+        title: tl.title,
+        category: tl.category,
+        downloads: tl.downloads,
+        coverImage: tl.coverImage
+          || [...(tl.rows || []).flatMap((r: any) => r.items || []), ...(tl.pool || [])].find((i: any) => i.imageUrl)?.imageUrl
+          || '',
+      })),
+    })
   } catch (err) {
     console.error('[API] Failed to fetch featured tierlists:', err)
     res.status(500).json({ error: 'Échec de la récupération des tier lists en vedette' })
@@ -135,7 +256,7 @@ router.get('/api/tierlists/featured', async (_req: Request, res: Response) => {
 
 // GET /api/tierlists/mine
 router.get('/api/tierlists/mine', async (req: Request, res: Response) => {
-  const userId = getUserId(req)
+  const userId = await getUserId(req)
   if (!userId) {
     res.status(401).json({ error: 'Authentification requise' })
     return
@@ -155,7 +276,7 @@ router.get('/api/tierlists/mine', async (req: Request, res: Response) => {
 // GET /api/tierlists/stats (admin-only)
 router.get('/api/tierlists/stats', async (req: Request, res: Response) => {
   try {
-    const userId = getUserId(req)
+    const userId = await getUserId(req)
     if (!userId) {
       res.status(401).json({ error: 'Authentification requise' })
       return
@@ -292,7 +413,7 @@ router.get('/api/tierlists/:id', async (req: Request, res: Response) => {
       return
     }
 
-    const userId = getUserId(req)
+    const userId = await getUserId(req)
     const isOwner = userId && (tierlist.authorId === userId || tierlist.ownerId === userId)
     if (!tierlist.isPublic && !isOwner) {
       res.status(404).json({ error: 'Tier list introuvable' })
@@ -308,6 +429,9 @@ router.get('/api/tierlists/:id', async (req: Request, res: Response) => {
       downvotes: (tierlist as any).downvotes || 0,
       userVote: userVoter ? userVoter.vote : null,
       voters: undefined, // Don't expose full voters array
+      // The live room behind a published list is the author's workspace:
+      // visitors get a copy through /clone, never the room itself.
+      ...(isOwner ? {} : { roomId: undefined, ownerId: undefined }),
     }
 
     res.json({ tierlist: result })
@@ -319,7 +443,7 @@ router.get('/api/tierlists/:id', async (req: Request, res: Response) => {
 
 // POST /api/tierlists/:id/publish
 router.post('/api/tierlists/:id/publish', async (req: Request, res: Response) => {
-  const userId = getUserId(req)
+  const userId = await getUserId(req)
   if (!userId) {
     res.status(401).json({ error: 'Authentification requise' })
     return
@@ -332,86 +456,31 @@ router.post('/api/tierlists/:id/publish', async (req: Request, res: Response) =>
       return
     }
 
-    // Allow publish if user is the author, or if no author is set yet (claim ownership)
-    if (tierList.authorId && tierList.authorId !== userId) {
+    if (!await canManage(tierList, userId)) {
       res.status(403).json({ error: 'Non autorisé à publier cette tier list' })
       return
     }
 
-    const { isPublic, category, coverImage } = req.body
+    const { isPublic, category, coverImage } = req.body ?? {}
     const wantsPublic = isPublic !== false
 
-    // Publishing validations — skip when the user is just unpublishing.
     if (wantsPublic) {
-      // 1) Title length (trim + 3-80 chars). We don't change the title
-      //    here — just reject if it looks unusable.
-      const title = (tierList.title || '').trim()
-      if (title.length < 3 || title.length > 80) {
-        res.status(400).json({ error: 'Le titre doit faire entre 3 et 80 caractères.' })
+      const problem = await publishProblem(tierList, userId, tierList.title)
+      if (problem) {
+        res.status(problem.status).json({ error: problem.error })
         return
-      }
-
-      // 2) Banned words filter on title.
-      if (containsBannedWord(title)) {
-        res.status(400).json({ error: 'Le titre contient des mots interdits.' })
-        return
-      }
-
-      // 3) No duplicate public titles (case-insensitive, trimmed). This
-      //    blocks republishing a cloned/templated list under the same name:
-      //    the user has to rename it first, which prevents churn and
-      //    duplicates in the explore feed.
-      const titleRe = new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
-      const duplicate = await TierListModel.findOne({
-        _id: { $ne: tierList._id },
-        isPublic: true,
-        title: { $regex: titleRe },
-      }).select('_id').lean()
-      if (duplicate) {
-        res.status(409).json({
-          error: 'Une tier list publique avec ce titre existe déjà. Renomme-la avant de publier.',
-        })
-        return
-      }
-
-      // 4) Minimum 5 items in the pool/rows combined.
-      const totalItems =
-        (tierList.pool?.length || 0) +
-        (tierList.rows || []).reduce((sum: number, r: any) => sum + (r.items?.length || 0), 0)
-      if (totalItems < 5) {
-        res.status(400).json({ error: 'Au moins 5 éléments sont requis pour publier.' })
-        return
-      }
-
-      // 5) Rate limit: max N publishes per 24h per user (skip for admins).
-      const admin = await isAdmin(userId)
-      if (!admin) {
-        const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
-        const recent = await TierListModel.countDocuments({
-          authorId: userId,
-          isPublic: true,
-          updatedAt: { $gte: dayAgo },
-          _id: { $ne: tierList._id }, // don't count the current one
-        })
-        if (recent >= PUBLISH_LIMIT_PER_DAY) {
-          res.status(429).json({
-            error: `Limite atteinte : ${PUBLISH_LIMIT_PER_DAY} publications max par 24h. Réessaie plus tard.`,
-          })
-          return
-        }
       }
     }
 
-    const validCategories = ['Gaming', 'Food', 'Anime', 'Music', 'Movies', 'Sports', 'Other']
-    const safeCategory = validCategories.includes(category) ? category : 'Other'
+    const safeCategory = typeof category === 'string' && ALLOWED_CATEGORIES.has(category) ? category : 'Other'
 
     tierList.isPublic = wantsPublic
     tierList.category = safeCategory
-    tierList.authorId = userId
+    if (!tierList.authorId) tierList.authorId = userId
 
     // Pick the cover BEFORE we move items around (so a placed item can still
     // act as the cover). Falls back to the first pool item.
-    if (coverImage && typeof coverImage === 'string') {
+    if (isSafeImageUrl(coverImage)) {
       tierList.coverImage = coverImage
     } else {
       let coverUrl = ''
@@ -450,7 +519,7 @@ router.post('/api/tierlists/:id/publish', async (req: Request, res: Response) =>
 
 // POST /api/tierlists/:id/report — user flags a public tierlist for moderation
 router.post('/api/tierlists/:id/report', writeLimiter, async (req: Request, res: Response) => {
-  const userId = getUserId(req)
+  const userId = await getUserId(req)
   if (!userId) {
     res.status(401).json({ error: 'Authentification requise pour signaler.' })
     return
@@ -508,7 +577,7 @@ router.post('/api/tierlists/:id/report', writeLimiter, async (req: Request, res:
 
 // GET /api/admin/reports — pending + resolved reports, with joined tierlist data
 router.get('/api/admin/reports', async (req: Request, res: Response) => {
-  const userId = getUserId(req)
+  const userId = await getUserId(req)
   if (!await isAdmin(userId)) {
     res.status(403).json({ error: 'Accès réservé aux administrateurs' })
     return
@@ -550,7 +619,7 @@ router.get('/api/admin/reports', async (req: Request, res: Response) => {
 
 // POST /api/admin/reports/:id/resolve — action: 'dismiss' | 'unpublish' | 'delete'
 router.post('/api/admin/reports/:id/resolve', async (req: Request, res: Response) => {
-  const userId = getUserId(req)
+  const userId = await getUserId(req)
   if (!await isAdmin(userId)) {
     res.status(403).json({ error: 'Accès réservé aux administrateurs' })
     return
@@ -598,7 +667,7 @@ router.post('/api/admin/reports/:id/resolve', async (req: Request, res: Response
 
 // GET /api/admin/tierlists — browse all public tierlists for moderation
 router.get('/api/admin/tierlists', async (req: Request, res: Response) => {
-  const userId = getUserId(req)
+  const userId = await getUserId(req)
   if (!await isAdmin(userId)) {
     res.status(403).json({ error: 'Accès réservé aux administrateurs' })
     return
@@ -640,14 +709,16 @@ router.get('/api/admin/tierlists', async (req: Request, res: Response) => {
 // POST /api/tierlists/:id/clone
 router.post('/api/tierlists/:id/clone', writeLimiter, async (req: Request, res: Response) => {
   try {
-    const source = await TierListModel.findById(req.params.id)
-    if (!source) {
+    const idMatch = String(req.params.id).match(/([a-fA-F0-9]{24})$/)
+    const source = idMatch ? await TierListModel.findById(idMatch[1]) : null
+    const userId = await getUserId(req)
+    const ownsSource = !!userId && (source?.authorId === userId || source?.ownerId === userId)
+    if (!source || (!source.isPublic && !ownsSource)) {
       res.status(404).json({ error: 'Tier list introuvable' })
       return
     }
 
-    const newRoomId = Math.random().toString(36).substring(2, 8).toUpperCase()
-    const userId = getUserId(req)
+    const newRoomId = await generateUniqueRoomId()
 
     const cloned = await TierListModel.create({
       roomId: newRoomId,
@@ -658,9 +729,10 @@ router.post('/api/tierlists/:id/clone', writeLimiter, async (req: Request, res: 
       isPublic: false,
     })
 
-    // Increment download count
-    source.downloads = (source.downloads || 0) + 1
-    await source.save()
+    // Increment download count (atomic — no full-document rewrite)
+    if (source.isPublic) {
+      await TierListModel.updateOne({ _id: source._id }, { $inc: { downloads: 1 } })
+    }
 
     res.json({ success: true, roomId: newRoomId, tierListId: cloned._id })
   } catch (err) {
@@ -672,7 +744,7 @@ router.post('/api/tierlists/:id/clone', writeLimiter, async (req: Request, res: 
 // POST /api/tierlists/:id/vote
 router.post('/api/tierlists/:id/vote', writeLimiter, async (req: Request, res: Response) => {
   try {
-    const userId = getUserId(req)
+    const userId = await getUserId(req)
     if (!userId) {
       res.status(401).json({ error: 'Authentification requise' })
       return
@@ -684,8 +756,10 @@ router.post('/api/tierlists/:id/vote', writeLimiter, async (req: Request, res: R
       return
     }
 
-    const tierlist = await TierListModel.findById(req.params.id)
-    if (!tierlist) {
+    const tierlist = /^[a-f0-9]{24}$/i.test(String(req.params.id))
+      ? await TierListModel.findById(req.params.id)
+      : null
+    if (!tierlist || !tierlist.isPublic) {
       res.status(404).json({ error: 'Tier list introuvable' })
       return
     }
@@ -717,7 +791,7 @@ router.post('/api/tierlists/:id/vote', writeLimiter, async (req: Request, res: R
 
 // DELETE /api/tierlists/:id — owner or admin
 router.delete('/api/tierlists/:id', async (req: Request, res: Response) => {
-  const userId = getUserId(req)
+  const userId = await getUserId(req)
   if (!userId) {
     res.status(401).json({ error: 'Authentification requise' })
     return
@@ -729,13 +803,12 @@ router.delete('/api/tierlists/:id', async (req: Request, res: Response) => {
       res.status(404).json({ error: 'Tier list introuvable' })
       return
     }
-    const admin = await isAdmin(userId)
-    if (!admin && tierList.authorId !== userId && tierList.ownerId !== userId) {
+    if (!await canManage(tierList, userId)) {
       res.status(403).json({ error: 'Non autorisé' })
       return
     }
 
-    await TierListModel.findByIdAndDelete(req.params.id)
+    await TierListModel.findByIdAndDelete(tierList._id)
     // Clean up any reports that referenced this tierlist.
     await ReportModel.updateMany(
       { tierListId: tierList._id.toString(), status: 'pending' },
@@ -750,7 +823,7 @@ router.delete('/api/tierlists/:id', async (req: Request, res: Response) => {
 
 // PATCH /api/tierlists/:id — update metadata (title, category, coverImage, isPublic)
 router.patch('/api/tierlists/:id', async (req: Request, res: Response) => {
-  const userId = getUserId(req)
+  const userId = await getUserId(req)
   if (!userId) {
     res.status(401).json({ error: 'Authentification requise' })
     return
@@ -762,19 +835,39 @@ router.patch('/api/tierlists/:id', async (req: Request, res: Response) => {
       res.status(404).json({ error: 'Tier list introuvable' })
       return
     }
-    const admin = await isAdmin(userId)
-    if (!admin && tierList.authorId !== userId && tierList.ownerId !== userId) {
+    if (!await canManage(tierList, userId)) {
       res.status(403).json({ error: 'Non autorisé' })
       return
     }
 
-    const { title, category, coverImage, isPublic } = req.body
-    const validCategories = ['Gaming', 'Food', 'Anime', 'Music', 'Movies', 'Sports', 'Other']
+    const { title, category, coverImage, isPublic } = req.body ?? {}
+    const nextTitle = typeof title === 'string' ? sanitize(title, 100) : tierList.title
+    const nextPublic = typeof isPublic === 'boolean' ? isPublic : tierList.isPublic
 
-    if (title && typeof title === 'string') tierList.title = sanitize(title, 100)
-    if (category && validCategories.includes(category)) tierList.category = category
-    if (coverImage && typeof coverImage === 'string') tierList.coverImage = coverImage
-    if (typeof isPublic === 'boolean') tierList.isPublic = isPublic
+    // Becoming public, or renaming a public list, goes through the same
+    // checks as /publish (banned words, duplicates, quota…).
+    if (nextPublic && (!tierList.isPublic || nextTitle !== tierList.title)) {
+      const problem = await publishProblem(tierList, userId, nextTitle)
+      if (problem) {
+        res.status(problem.status).json({ error: problem.error })
+        return
+      }
+    } else if (nextTitle.length < 1) {
+      res.status(400).json({ error: 'Le titre ne peut pas être vide.' })
+      return
+    }
+
+    tierList.title = nextTitle
+    if (typeof category === 'string' && ALLOWED_CATEGORIES.has(category)) tierList.category = category
+    if (coverImage !== undefined) {
+      if (coverImage !== '' && !isSafeImageUrl(coverImage)) {
+        res.status(400).json({ error: 'Image de couverture invalide.' })
+        return
+      }
+      tierList.coverImage = coverImage
+    }
+    if (nextPublic && !tierList.authorId) tierList.authorId = userId
+    tierList.isPublic = nextPublic
 
     await tierList.save()
     res.json({ success: true, tierList })
@@ -789,7 +882,7 @@ router.patch('/api/tierlists/:id', async (req: Request, res: Response) => {
 // Body: { title, cover?, category, items: [{ src, label? }] }
 router.post('/api/admin/import-tiermaker', async (req: Request, res: Response) => {
   try {
-    const userId = getUserId(req)
+    const userId = await getUserId(req)
     if (!userId) {
       res.status(401).json({ error: 'Authentification requise' })
       return
@@ -896,6 +989,10 @@ router.post('/api/admin/import-tiermaker', async (req: Request, res: Response) =
 // GET /api/users/:id/profile
 router.get('/api/users/:id/profile', async (req: Request, res: Response) => {
   try {
+    if (!/^[a-f0-9]{24}$/i.test(String(req.params.id))) {
+      res.status(404).json({ error: 'Utilisateur introuvable' })
+      return
+    }
     const user = await UserModel.findById(req.params.id).select('displayName avatar createdAt')
     if (!user) {
       res.status(404).json({ error: 'Utilisateur introuvable' })
@@ -904,7 +1001,7 @@ router.get('/api/users/:id/profile', async (req: Request, res: Response) => {
 
     const tierlists = await TierListModel.find({ authorId: req.params.id, isPublic: true })
       .sort({ createdAt: -1 })
-      .select('title category coverImage upvotes downvotes downloads createdAt roomId')
+      .select('title category coverImage upvotes downvotes downloads createdAt')
       .lean()
 
     const totalUpvotes = tierlists.reduce((sum, tl) => sum + ((tl as any).upvotes || 0), 0)

@@ -14,7 +14,7 @@ import type {
   SocketData,
 } from '@tiertogether/shared'
 import { env } from './config/env'
-import { corsOptions } from './config/cors'
+import { corsOptions, allowedOrigins } from './config/cors'
 import { connectDatabase } from './config/database'
 import { createRateLimiter } from './middleware/rateLimiter'
 import { registerSocketHandlers } from './sockets'
@@ -29,6 +29,10 @@ const httpServer = createServer(app)
 
 // ─── Express Middleware ─────────────────────────────────────────────
 app.disable('x-powered-by')
+// Behind nginx: trust the first proxy so req.ip is the visitor's address.
+// Without this every rate limiter keyed by IP saw nginx's IP, i.e. one
+// shared bucket for the whole planet.
+app.set('trust proxy', 1)
 app.use(cors({ ...corsOptions, credentials: true }))
 app.use(express.json({ limit: '512kb' }))
 app.use(cookieParser())
@@ -42,7 +46,7 @@ app.use(helmet({
 app.use((req, res, next) => {
   if (['POST', 'PATCH', 'DELETE'].includes(req.method)) {
     const origin = req.get('origin')
-    if (origin && origin !== env.CLIENT_URL) {
+    if (origin && !allowedOrigins.includes(origin)) {
       res.status(403).json({ error: 'Origine non autorisée' })
       return
     }

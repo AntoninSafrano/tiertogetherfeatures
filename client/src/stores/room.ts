@@ -78,6 +78,18 @@ export const useRoomStore = defineStore('room', () => {
     }
   }
 
+  // ─── Stable browser id ──────────────────────────────────────────
+  // Lets the server tell "same person reconnecting" from "someone else who
+  // picked the same pseudo" (the latter must not take over the seat/host).
+  function getClientId(): string {
+    let id = localStorage.getItem('tt-client-id')
+    if (!id || !/^[A-Za-z0-9-]{8,64}$/.test(id)) {
+      id = (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`)
+      localStorage.setItem('tt-client-id', id)
+    }
+    return id
+  }
+
   // ─── Auto-rejoin on reconnect ───────────────────────────────────
   let reconnectRegistered = false
 
@@ -90,7 +102,7 @@ export const useRoomStore = defineStore('room', () => {
       if (roomId && username.value) {
         console.log('[Room] Reconnecting to room', roomId)
         const { socket } = useSocket()
-        socket.value?.emit('room:join', { username: username.value, roomId }, (res: RoomResponse) => {
+        socket.value?.emit('room:join', { username: username.value, roomId, clientId: getClientId() }, (res: RoomResponse) => {
           if (res.success) {
             console.log('[Room] Rejoined room', roomId)
           } else {
@@ -409,7 +421,7 @@ export const useRoomStore = defineStore('room', () => {
     localStorage.setItem('tt-guest-name', user)
 
     return new Promise((resolve) => {
-      socket.value!.emit('room:create', { username: user, tierListName, avatar, isGuest }, (res: RoomResponse) => {
+      socket.value!.emit('room:create', { username: user, tierListName, avatar, isGuest, clientId: getClientId() }, (res: RoomResponse) => {
         if (res.success && res.roomId) {
           saveRoomToHistory(res.roomId, tierListName)
         }
@@ -425,7 +437,7 @@ export const useRoomStore = defineStore('room', () => {
     localStorage.setItem('tt-guest-name', user)
 
     return new Promise((resolve) => {
-      socket.value!.emit('room:join', { username: user, roomId, avatar, isGuest }, resolve)
+      socket.value!.emit('room:join', { username: user, roomId, avatar, isGuest, clientId: getClientId() }, resolve)
     })
   }
 

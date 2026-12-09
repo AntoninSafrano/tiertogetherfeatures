@@ -367,6 +367,12 @@ const displayError = computed(() => localError.value || authError.value)
                 {{ isLoading ? 'Création...' : 'Créer un compte' }}
                 <ArrowRight v-if="!isLoading" class="h-4 w-4" />
               </button>
+              <p class="text-center text-xs leading-relaxed text-foreground-subtle">
+                En créant un compte, tu acceptes les
+                <router-link to="/legal?tab=cgu" class="underline hover:text-foreground">conditions d'utilisation</router-link>.
+                Tes données sont traitées selon notre
+                <router-link to="/legal?tab=privacy" class="underline hover:text-foreground">politique de confidentialité</router-link>.
+              </p>
             </form>
 
             <p class="mt-5 text-center text-sm text-foreground-muted">

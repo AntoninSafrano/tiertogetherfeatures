@@ -213,13 +213,16 @@ S→C broadcasts cover the mirror state: `room:state`, `item:moved`, `item:creat
 
 ## Known Limitations & Remaining TODOs
 
-### Security (to address before production)
-- **Socket identity is `socket.id`** — host reconnect gets new ID, losing host privileges
-- **No CSRF tokens** — mitigated by SameSite cookies but worth adding for cross-origin defense
-- **Google OAuth `callbackURL` is relative** — set full URL from env for reverse proxy compatibility
-- Rate limiting is in place on `/auth/*` (`authLimiter`) and `/api/images/search` (`imageSearchLimiter`); extend to other sensitive REST routes if needed.
+### Security
+- Session JWT carries a token version (`lib/authToken.ts`): password reset bumps `User.tokenVersion` and logs out every other session; deleted users lose access at once. Always resolve the user with `getRequestUserId(req)` / `verifyAuthToken()`, never `jwt.verify` directly.
+- Room reconnects are recognised by a per-browser `clientId` (localStorage `tt-client-id`), not by pseudo: a different person picking a taken pseudo gets `code: 'name-taken'`. Host rights still live on `ownerId = socket.id`.
+- The room of a published list is reserved to its author (`code: 'published'` → client redirects to the public page). List management rules live in `canManage()` / `publishProblem()` in `routes/tierlists.ts`.
+- `app.set('trust proxy', 1)` is required behind nginx (rate limits are per visitor IP). Socket limits are per IP too.
+- **No CSRF tokens** — mitigated by SameSite=lax cookies + the Origin check (CLIENT_URL and its www twin).
+- **Google OAuth `callbackURL`** is absolute in production only.
+- Banned-word filter (`middleware/moderation.ts`) matches whole words on normalised text; keep ambiguous words (bride, raton, baiser…) out of the list.
 
 ### Cleanup
 - `getCategoryLabel()` is still duplicated across `TierListView`, `ExploreView`, `ProfileView`, `StatsView` — safe candidate for extraction to `lib/utils.ts` (same pattern as `getCategoryBadgeColor`).
-- `.gitignore` covers `client/src/**/*.vue.js` / `*.vue.d.ts` / `*.d.ts` but misses sibling `*.js` for `.ts` sources (e.g. `client/src/router/index.js`, `client/src/stores/room.js`) and the `shared/types/*.{js,d.ts}` + `client/vite.config.{js,d.ts}` build artefacts — every local/CI build re-dirties these files. Broaden the ignore rules and remove the tracked artefacts once.
-- `seedTemplates.ts` at `server/src/scripts/seedTemplates.ts` — only run manually; confirm it's still needed before prod seeding.
+- Client type-checking runs with `vue-tsc --noEmit -p tsconfig.app.json` (no `composite`/`-b`), so no `.js`/`.d.ts` artefacts are generated next to sources any more.
+- `seedTemplates.ts` — run manually, by batch: `npx tsx src/scripts/seedTemplates.ts --batch=dec2026 [--force] ["--only=Titre1|Titre2"]`. Batches live in `server/src/scripts/templates/`. Images come from Wikipedia's free-image API; review them visually before pushing to prod.

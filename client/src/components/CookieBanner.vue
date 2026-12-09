@@ -32,9 +32,9 @@ function acknowledge() {
         <div class="min-w-0">
           <p class="text-sm text-foreground font-medium mb-1">Cookies & vie privée</p>
           <p class="text-xs leading-relaxed text-foreground-muted">
-            TierTogether utilise uniquement un cookie essentiel d'authentification et des
-            statistiques anonymes sans cookie (Umami). Aucun traçage publicitaire.
-            <router-link to="/legal" class="text-primary hover:underline">En savoir plus</router-link>
+            Un seul cookie, nécessaire pour rester connecté. La mesure d'audience (Umami) est
+            anonyme et sans cookie. Aucune publicité ciblée, aucun traceur tiers.
+            <router-link to="/legal?tab=privacy" class="text-primary hover:underline">En savoir plus</router-link>
           </p>
         </div>
       </div>

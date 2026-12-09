@@ -14,11 +14,10 @@ import {
   createItemSchema,
   DEFAULT_TIERS,
 } from '@tiertogether/shared'
-import { randomUUID } from 'crypto'
-import jwt from 'jsonwebtoken'
+import { randomUUID, randomInt } from 'crypto'
 import { TierListModel } from '../models/TierList'
 import { UserModel } from '../models/User'
-import { env } from '../config/env'
+import { verifyAuthToken, readCookie } from '../lib/authToken'
 import { containsBannedWord } from '../middleware/moderation'
 import { connectTwitchChat, disconnectTwitchChat, getTwitchChannel } from '../twitch/chatBridge'
 
@@ -32,16 +31,25 @@ function isValidHexColor(color: string): boolean {
   return /^#[0-9a-fA-F]{3,8}$/.test(color)
 }
 
-function getAuthUserId(socket: TypedSocket): string | null {
+/** Logged-in user behind this socket (cookie JWT), or null for guests. */
+async function getAuthUserId(socket: TypedSocket): Promise<string | null> {
+  return verifyAuthToken(readCookie(socket.handshake.headers.cookie, 'token'))
+}
+
+const MAX_ROWS = 30
+const MAX_ITEMS = 600
+
+function isSafeItemUrl(url: string): boolean {
+  if (url.length > 2000) return false
   try {
-    const cookieHeader = socket.handshake.headers.cookie || ''
-    const match = cookieHeader.match(/token=([^;]+)/)
-    if (!match) return null
-    const decoded = jwt.verify(match[1], env.JWT_SECRET) as { userId: string }
-    return decoded.userId
+    return new URL(url).protocol === 'https:'
   } catch {
-    return null
+    return false
   }
+}
+
+function itemCount(tierList: { pool: unknown[]; rows: { items: unknown[] }[] }): number {
+  return tierList.pool.length + tierList.rows.reduce((n, r) => n + r.items.length, 0)
 }
 
 type TypedServer = Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>
@@ -233,15 +241,23 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
     }
 
     try {
-      const roomId = generateRoomId()
+      const roomId = await generateRoomId()
       const color = generateUserColor()
 
       // A03: Sanitize user inputs
       const safeTierListName = sanitize(parsed.data.tierListName, 100)
       const safeUsername = sanitize(parsed.data.username, 50)
+      if (!safeTierListName || !safeUsername) {
+        callback({ success: false, error: 'Nom de liste et pseudo requis' })
+        return
+      }
+      if (containsBannedWord(safeTierListName) || containsBannedWord(safeUsername)) {
+        callback({ success: false, error: 'Le titre ou le pseudo contient un mot interdit' })
+        return
+      }
 
       // Persist in MongoDB
-      const authUserId = getAuthUserId(socket)
+      const authUserId = await getAuthUserId(socket)
       await TierListModel.create({
         roomId,
         title: safeTierListName,
@@ -257,8 +273,9 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
       socket.data.username = safeUsername
       socket.data.roomId = roomId
       socket.data.color = color
+      socket.data.clientId = parsed.data.clientId
 
-      console.log(`[Room] Created room ${roomId} by ${parsed.data.username}`)
+      console.log(`[Room] Created room ${roomId}`)
 
       // Send initial state
       const roomState = await buildRoomState(io, roomId)
@@ -279,33 +296,60 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
       return
     }
 
-    const { roomId } = parsed.data
+    const roomId = parsed.data.roomId.toUpperCase()
     const username = sanitize(parsed.data.username, 50)
+    const clientId = parsed.data.clientId
+    if (!username) {
+      callback({ success: false, error: 'Pseudo requis' })
+      return
+    }
+    if (containsBannedWord(username)) {
+      callback({ success: false, error: 'Ce pseudo contient un mot interdit' })
+      return
+    }
 
     try {
       // Find the tier list in MongoDB
       const tierList = await TierListModel.findOne({ roomId })
       if (!tierList) {
-        callback({ success: false, error: 'Room introuvable' })
+        callback({ success: false, code: 'not-found', error: 'Room introuvable — vérifie le code.' })
         return
       }
 
-      // Check if this is a rejoin (same username already in room)
+      const authUserId = await getAuthUserId(socket)
+
+      // A published list's room is its author's workspace. Anyone else
+      // joining it would edit the public template for everybody — send them
+      // to the public page, where "Utiliser comme modèle" makes a copy.
+      if (tierList.isPublic && !(authUserId && authUserId === tierList.authorId)) {
+        callback({
+          success: false,
+          code: 'published',
+          tierListId: tierList._id.toString(),
+          error: 'Cette tier list est publiée : crée ta propre copie pour la classer.',
+        })
+        return
+      }
+
+      // Rejoin = same browser (clientId) or same account coming back under
+      // the same name (tab reload, network blip). Someone else picking a
+      // name already in use must not be able to kick that person out and
+      // inherit their host rights.
       const existingSockets = await io.in(roomId).fetchSockets()
-      const oldSocket = existingSockets.find((s) => s.data.username === username && s.id !== socket.id)
+      const sameName = existingSockets.find((s) => s.data.username === username && s.id !== socket.id)
+      const sameClient = !!sameName && !!clientId && sameName.data.clientId === clientId
+      if (sameName && !sameClient) {
+        callback({ success: false, code: 'name-taken', error: `Le pseudo « ${username} » est déjà utilisé dans cette room. Choisis-en un autre.` })
+        return
+      }
+      const oldSocket = sameClient ? sameName : undefined
       const isRejoin = !!oldSocket
       const color = oldSocket?.data.color || generateUserColor()
 
       // Free tier: rooms are capped (rejoins are always allowed back in)
       if (!isRejoin && existingSockets.length >= MAX_USERS_PER_ROOM) {
-        callback({ success: false, error: `Room pleine — ${MAX_USERS_PER_ROOM} joueurs maximum.` })
+        callback({ success: false, code: 'full', error: `Room pleine — ${MAX_USERS_PER_ROOM} joueurs maximum.` })
         return
-      }
-
-      // Link authenticated user to tier list if not yet linked
-      const authUserId = getAuthUserId(socket)
-      if (authUserId && !tierList.authorId) {
-        tierList.authorId = authUserId
       }
 
       // Host identity survives reconnects for authenticated authors:
@@ -335,6 +379,12 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
         }
       }
 
+      // An unclaimed room becomes the account of its host (e.g. a guest who
+      // created it, then logged in). Other logged-in visitors don't claim it.
+      if (authUserId && !tierList.authorId && tierList.ownerId === socket.id) {
+        tierList.authorId = authUserId
+      }
+
       // Save if modified
       if (tierList.isModified()) {
         await tierList.save()
@@ -346,6 +396,7 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
       socket.data.username = username
       socket.data.roomId = roomId
       socket.data.color = color
+      socket.data.clientId = clientId
 
       // Send full room state to ALL users in the room (ensures sync)
       const roomState = await buildRoomState(io, roomId)
@@ -374,7 +425,7 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
         socket.emit('twitch:status', { connected: true, channel: twitchChannel })
       }
 
-      console.log(`[Room] ${username} ${isRejoin ? 'rejoined' : 'joined'} room ${roomId}`)
+      console.log(`[Room] user ${isRejoin ? 'rejoined' : 'joined'} room ${roomId}`)
       callback({ success: true, roomId })
     } catch (err) {
       console.error('[Room] Join failed:', err)
@@ -507,10 +558,28 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
         return
       }
 
+      if (tierList.isLocked && tierList.ownerId !== socket.id) {
+        socket.emit('error', 'Room verrouillée — seul l\'hôte peut ajouter des éléments')
+        return
+      }
+      if (!isSafeItemUrl(parsed.data.imageUrl)) {
+        socket.emit('error', 'Image refusée : seules les adresses https sont acceptées')
+        return
+      }
+      if (itemCount(tierList) >= MAX_ITEMS) {
+        socket.emit('error', `Limite de ${MAX_ITEMS} éléments atteinte`)
+        return
+      }
+      const label = sanitize(parsed.data.label, 100)
+      if (containsBannedWord(label)) {
+        socket.emit('error', 'Ce nom contient un mot interdit')
+        return
+      }
+
       const newItem = {
         id: randomUUID(),
         imageUrl: parsed.data.imageUrl,
-        label: sanitize(parsed.data.label, 100),
+        label,
       }
 
       tierList.pool.push(newItem)
@@ -520,8 +589,7 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
       // Broadcast to ALL users in the room (including sender)
       io.in(roomId).emit('item:created', newItem)
 
-      console.log(`[Room] Item "${newItem.label}" created in room ${roomId}`)
-    } catch (err) {
+          } catch (err) {
       console.error('[Room] Create item failed:', err)
       socket.emit('error', 'Échec de la création de l\'élément')
     }
@@ -738,15 +806,21 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
   socket.on('row:update', async (data) => {
     const roomId = socket.data.roomId
     if (!roomId) { socket.emit('error', 'Pas dans une room'); return }
+    if (typeof data?.rowId !== 'string') return
 
     try {
       const tierList = await TierListModel.findOne({ roomId })
       if (!tierList) { socket.emit('error', 'Room introuvable'); return }
+      if (tierList.isLocked && tierList.ownerId !== socket.id) { socket.emit('error', 'Room verrouillée — seul l\'hôte peut modifier les lignes'); return }
 
       const row = tierList.rows.find((r) => r.id === data.rowId)
       if (!row) { socket.emit('error', 'Ligne introuvable'); return }
 
-      if (data.label !== undefined) row.label = sanitize(data.label, 50)
+      if (typeof data.label === 'string') {
+        const label = sanitize(data.label, 50)
+        if (containsBannedWord(label)) { socket.emit('error', 'Ce nom contient un mot interdit'); return }
+        if (label) row.label = label
+      }
       if (data.color !== undefined) {
         const colorStr = String(data.color)
         row.color = isValidHexColor(colorStr) ? colorStr : row.color
@@ -766,10 +840,12 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
   socket.on('row:delete', async (data) => {
     const roomId = socket.data.roomId
     if (!roomId) { socket.emit('error', 'Pas dans une room'); return }
+    if (typeof data?.rowId !== 'string') return
 
     try {
       const tierList = await TierListModel.findOne({ roomId })
       if (!tierList) { socket.emit('error', 'Room introuvable'); return }
+      if (tierList.isLocked && tierList.ownerId !== socket.id) { socket.emit('error', 'Room verrouillée — seul l\'hôte peut modifier les lignes'); return }
 
       const rowIndex = tierList.rows.findIndex((r) => r.id === data.rowId)
       if (rowIndex === -1) { socket.emit('error', 'Ligne introuvable'); return }
@@ -794,14 +870,17 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
   socket.on('row:reorder', async (data) => {
     const roomId = socket.data.roomId
     if (!roomId) { socket.emit('error', 'Pas dans une room'); return }
+    if (typeof data?.rowId !== 'string') return
 
     try {
       const tierList = await TierListModel.findOne({ roomId })
       if (!tierList) { socket.emit('error', 'Room introuvable'); return }
+      if (tierList.isLocked && tierList.ownerId !== socket.id) { socket.emit('error', 'Room verrouillée — seul l\'hôte peut modifier les lignes'); return }
 
       const idx = tierList.rows.findIndex((r) => r.id === data.rowId)
       if (idx === -1) { socket.emit('error', 'Ligne introuvable'); return }
 
+      if (data.direction !== 'up' && data.direction !== 'down') return
       const newIdx = data.direction === 'up' ? idx - 1 : idx + 1
       if (newIdx < 0 || newIdx >= tierList.rows.length) return
 
@@ -828,9 +907,12 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
     try {
       const tierList = await TierListModel.findOne({ roomId })
       if (!tierList) { socket.emit('error', 'Room introuvable'); return }
+      if (tierList.isLocked && tierList.ownerId !== socket.id) { socket.emit('error', 'Room verrouillée — seul l\'hôte peut modifier les lignes'); return }
+      if (tierList.rows.length >= MAX_ROWS) { socket.emit('error', `Maximum ${MAX_ROWS} lignes`); return }
 
-      const safeLabel = data.label ? sanitize(data.label, 50) : 'New'
-      const safeColor = (data.color && isValidHexColor(String(data.color))) ? String(data.color) : '#9147ff'
+      const safeLabel = (typeof data?.label === 'string' && sanitize(data.label, 50)) || 'Nouveau'
+      if (containsBannedWord(safeLabel)) { socket.emit('error', 'Ce nom contient un mot interdit'); return }
+      const safeColor = (data?.color && isValidHexColor(String(data.color))) ? String(data.color) : '#9147ff'
 
       const newRow = {
         id: `tier-${randomUUID().substring(0, 8)}`,
@@ -913,7 +995,7 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
 
       // Resolve avatar once per connection, then reuse it for every message
       if (socket.data.avatar === undefined) {
-        const authUserId = getAuthUserId(socket)
+        const authUserId = await getAuthUserId(socket)
         let avatar = ''
         if (authUserId) {
           const u = await UserModel.findById(authUserId).select('avatar').lean().catch(() => null)
@@ -1005,8 +1087,16 @@ async function buildRoomState(io: TypedServer, roomId: string): Promise<Room | n
   }
 }
 
-function generateRoomId(): string {
-  return Math.random().toString(36).substring(2, 8).toUpperCase()
+async function generateRoomId(): Promise<string> {
+  // No look-alike characters (0/O, 1/I) — codes are read aloud and typed.
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const len = attempt < 5 ? 6 : 8
+    let id = ''
+    for (let i = 0; i < len; i++) id += alphabet[randomInt(alphabet.length)]
+    if (!await TierListModel.exists({ roomId: id })) return id
+  }
+  throw new Error('Could not allocate a room id')
 }
 
 function generateUserColor(): string {

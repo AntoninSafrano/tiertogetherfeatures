@@ -184,16 +184,19 @@ async function metaForPath(rawPath: string): Promise<Meta> {
       if (tl && (tl as any).isPublic) {
         const title = String((tl as any).title || 'Tier List')
         const cat = CATEGORY_FR[(tl as any).category as string] || ''
-        const desc = cat
-          ? `Tier list ${cat} sur TierTogether — ${title}. Classez, débattez, partagez cette liste avec la communauté.`
-          : `Tier list « ${title} » sur TierTogether. Classez, débattez, partagez cette liste avec la communauté.`
         const rows = ((tl as any).rows || []) as Array<{ items?: Array<{ imageUrl?: string }> }>
         const pool = ((tl as any).pool || []) as Array<{ imageUrl?: string }>
         const allItems = [...pool, ...rows.flatMap((r) => r.items || [])]
+        // Long-tail SEO: searches look like "tier list pizza", and naming a
+        // few items in the snippet matches "tier list X Y Z" queries.
+        const labels = (allItems as Array<{ label?: string }>).map((i) => i.label).filter(Boolean).slice(0, 6) as string[]
+        const sample = labels.length ? ` ${labels.join(', ')}… ` : ' '
+        const desc = `Tier list ${title} à classer en ligne, seul ou à plusieurs en temps réel :${sample}${allItems.length} éléments${cat ? ` (${cat})` : ''}. Gratuit, sans inscription.`
+        const hasTierWord = /tier\s*list/i.test(title)
         const ogImage = buildTierlistOgImage((tl as any).coverImage, allItems)
         const canonicalUrl = `${SITE}/tierlist/${slugifyTitle(title)}-${id}`
         return {
-          title: `${title} — TierTogether`,
+          title: hasTierWord ? `${title} — TierTogether` : `Tier list ${title} : classe-les en ligne — TierTogether`,
           description: desc,
           canonical: canonicalUrl,
           ogType: 'article',

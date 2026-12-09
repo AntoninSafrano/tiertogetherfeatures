@@ -11,6 +11,7 @@ import {
   Camera,
   Clock,
   Download,
+  FileDown,
   Eye,
   EyeOff,
   LayoutGrid,
@@ -176,6 +177,55 @@ async function saveProfile() {
     showEditModal.value = false
   } else {
     editError.value = res.error ?? 'Échec de la mise à jour'
+  }
+}
+
+// ─── RGPD: export & account deletion ───────────────────────────────
+const isExporting = ref(false)
+const showDeleteAccount = ref(false)
+const deleteAccountConfirm = ref('')
+const deleteAccountError = ref<string | null>(null)
+const isDeletingAccount = ref(false)
+
+async function exportMyData() {
+  if (isExporting.value) return
+  isExporting.value = true
+  try {
+    const res = await fetch(`${API_BASE}/auth/account/export`, { credentials: 'include' })
+    if (!res.ok) throw new Error()
+    const blob = new Blob([JSON.stringify(await res.json(), null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'tiertogether-mes-donnees.json'
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch {
+    alert('Export impossible pour le moment. Réessaie dans quelques minutes.')
+  } finally {
+    isExporting.value = false
+  }
+}
+
+async function deleteMyAccount() {
+  if (deleteAccountConfirm.value.trim().toUpperCase() !== 'SUPPRIMER' || isDeletingAccount.value) return
+  isDeletingAccount.value = true
+  deleteAccountError.value = null
+  try {
+    const res = await fetch(`${API_BASE}/auth/account`, { method: 'DELETE', credentials: 'include' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      deleteAccountError.value = data.error || 'La suppression a échoué.'
+      return
+    }
+    localStorage.removeItem('tt-my-rooms')
+    localStorage.removeItem('tt-guest-name')
+    await logout()
+    router.push({ name: 'explore' })
+  } catch {
+    deleteAccountError.value = 'Erreur réseau : la suppression n\'a pas été faite.'
+  } finally {
+    isDeletingAccount.value = false
   }
 }
 
@@ -468,7 +518,76 @@ function formatDate(d: string): string {
           </article>
         </div>
       </section>
+
+      <!-- Personal data (RGPD) -->
+      <section class="mt-10 rounded-2xl border border-border bg-surface p-6 sm:p-8" aria-labelledby="my-data-title">
+        <h2 id="my-data-title" class="text-lg font-bold text-foreground">Mes données</h2>
+        <p class="mt-1 max-w-[62ch] text-sm text-foreground-muted">
+          Télécharge tout ce que TierTogether conserve sur toi, ou supprime ton compte avec tes tier lists et tes votes.
+          <router-link to="/legal?tab=privacy" class="text-primary hover:underline">Politique de confidentialité</router-link>
+        </p>
+        <div class="mt-5 flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-2 rounded-lg border border-border-hover bg-surface-hover px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-active disabled:opacity-60 transition-colors"
+            :disabled="isExporting"
+            @click="exportMyData"
+          >
+            <FileDown class="h-4 w-4" />
+            {{ isExporting ? 'Préparation…' : 'Télécharger mes données' }}
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-2 rounded-lg border border-red-500/30 px-4 py-2 text-sm font-medium text-red-400 hover:bg-red-500/10 transition-colors"
+            @click="showDeleteAccount = true; deleteAccountConfirm = ''; deleteAccountError = null"
+          >
+            <Trash2 class="h-4 w-4" />
+            Supprimer mon compte
+          </button>
+        </div>
+      </section>
     </main>
+
+    <!-- Account deletion confirmation -->
+    <Teleport to="body">
+      <div
+        v-if="showDeleteAccount"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-account-title"
+        @click.self="showDeleteAccount = false"
+        @keydown.esc="showDeleteAccount = false"
+      >
+        <form class="w-full max-w-md rounded-2xl border border-border-hover bg-surface p-6" @submit.prevent="deleteMyAccount">
+          <h3 id="delete-account-title" class="text-lg font-bold text-foreground">Supprimer ton compte ?</h3>
+          <p class="mt-2 text-sm text-foreground-muted">
+            Ton compte, toutes tes tier lists (publiques et privées) et tes votes seront effacés définitivement.
+            Ça ne peut pas être annulé.
+          </p>
+          <label for="delete-confirm" class="mt-4 block text-sm text-foreground">Tape <strong>SUPPRIMER</strong> pour confirmer</label>
+          <input
+            id="delete-confirm"
+            v-model="deleteAccountConfirm"
+            autocomplete="off"
+            class="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-red-500/60 focus:outline-none"
+          />
+          <p v-if="deleteAccountError" class="mt-3 text-xs text-destructive" role="alert">{{ deleteAccountError }}</p>
+          <div class="mt-5 flex justify-end gap-2">
+            <button type="button" class="rounded-lg px-4 py-2 text-sm text-foreground-muted hover:text-foreground" @click="showDeleteAccount = false">
+              Annuler
+            </button>
+            <button
+              type="submit"
+              class="rounded-lg bg-destructive px-4 py-2 text-sm font-semibold text-white hover:bg-red-600 disabled:opacity-50 transition-colors"
+              :disabled="deleteAccountConfirm.trim().toUpperCase() !== 'SUPPRIMER' || isDeletingAccount"
+            >
+              {{ isDeletingAccount ? 'Suppression…' : 'Supprimer définitivement' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </Teleport>
 
     <!-- Avatar cropper -->
     <AvatarCropper

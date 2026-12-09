@@ -12,6 +12,8 @@ export interface UserDocument extends Document {
   resetToken?: string
   resetTokenExpiresAt?: Date
   authProvider: 'google' | 'email'
+  tokenVersion: number
+  codeAttempts: number
   createdAt: Date
 }
 
@@ -28,6 +30,10 @@ const UserSchema = new Schema(
     resetToken: { type: String },
     resetTokenExpiresAt: { type: Date },
     authProvider: { type: String, enum: ['google', 'email'], default: 'google' },
+    // Bumped to invalidate every session token issued before (password reset).
+    tokenVersion: { type: Number, default: 0 },
+    // Wrong 6-digit codes since the last code was issued (brute-force cap).
+    codeAttempts: { type: Number, default: 0 },
   },
   { timestamps: true },
 )

@@ -149,6 +149,8 @@ export interface SocketData {
   color: string
   /** Resolved avatar URL, cached after the first chat message ('' = none) */
   avatar?: string
+  /** Stable per-browser id (localStorage) used to recognise reconnects */
+  clientId?: string
 }
 
 // ─── Chat ────────────────────────────────────────────────────────────
@@ -171,6 +173,7 @@ export interface CreateRoomPayload {
   tierListName: string
   avatar?: string
   isGuest?: boolean
+  clientId?: string
 }
 
 export interface JoinRoomPayload {
@@ -178,6 +181,7 @@ export interface JoinRoomPayload {
   roomId: string
   avatar?: string
   isGuest?: boolean
+  clientId?: string
 }
 
 export interface MoveItemPayload {
@@ -196,6 +200,10 @@ export interface RoomResponse {
   success: boolean
   roomId?: string
   error?: string
+  /** Machine-readable reason, e.g. 'published' (join refused: use the public page) */
+  code?: 'published' | 'full' | 'name-taken' | 'not-found'
+  /** For code 'published': the public list id to redirect to */
+  tierListId?: string
 }
 
 // ─── Zod Schemas (shared validation) ────────────────────────────────
@@ -224,11 +232,13 @@ export const tierListSchema = z.object({
 export const createRoomSchema = z.object({
   username: z.string().min(1).max(20).trim(),
   tierListName: z.string().min(1).max(100).trim(),
+  clientId: z.string().min(8).max(64).regex(/^[A-Za-z0-9-]+$/).optional(),
 })
 
 export const joinRoomSchema = z.object({
   username: z.string().min(1).max(20).trim(),
   roomId: z.string().min(1).max(50).trim(),
+  clientId: z.string().min(8).max(64).regex(/^[A-Za-z0-9-]+$/).optional(),
 })
 
 export const moveItemSchema = z.object({
