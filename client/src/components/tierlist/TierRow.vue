@@ -32,7 +32,7 @@ const editLabel = ref('')
 const labelInput = ref<HTMLTextAreaElement | null>(null)
 
 function startEditing() {
-  if (props.readonly) return
+  if (props.readonly || isDragDisabled.value) return
   editLabel.value = rowData.value.label
   isEditing.value = true
   nextTick(() => {
@@ -187,7 +187,7 @@ function onDragChange(evt: any) {
 
     <!-- Side actions column (always visible, TierMaker-style) -->
     <div
-      v-if="!readonly"
+      v-if="!readonly && !isDragDisabled"
       class="flex w-10 shrink-0 flex-col border-l border-border/60 bg-surface/40"
     >
       <button

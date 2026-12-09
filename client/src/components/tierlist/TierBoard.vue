@@ -6,9 +6,11 @@ import TierToolbar from './TierToolbar.vue'
 import ImageUploader from './ImageUploader.vue'
 import FocusView from './FocusView.vue'
 import VotePanel from './VotePanel.vue'
-import { Plus } from 'lucide-vue-next'
+import { Plus, Lock } from 'lucide-vue-next'
+import { computed } from 'vue'
 
 const store = useRoomStore()
+const lockedForMe = computed(() => store.isLocked && !store.isHost)
 </script>
 
 <template>
@@ -21,6 +23,15 @@ const store = useRoomStore()
     <!-- Toolbar -->
     <TierToolbar />
 
+    <p
+      v-if="lockedForMe"
+      role="status"
+      class="flex items-center justify-center gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2.5 text-sm text-amber-200"
+    >
+      <Lock class="h-4 w-4 shrink-0" aria-hidden="true" />
+      L'hôte a verrouillé la room : tu peux regarder et discuter, mais plus déplacer les éléments.
+    </p>
+
     <!-- Tier Rows -->
     <div id="tier-rows-container" class="overflow-x-clip overflow-y-visible rounded-xl border border-border-hover shadow-2xl">
       <TierRow
@@ -32,6 +43,7 @@ const store = useRoomStore()
 
     <!-- Add Row Button -->
     <button
+      v-if="!lockedForMe"
       class="w-full flex items-center justify-center gap-2 rounded-lg border border-dashed border-border-hover py-2 text-sm text-foreground-muted hover:text-primary hover:border-primary/30 transition-all duration-300"
       @click="store.addRow()"
     >
@@ -48,8 +60,10 @@ const store = useRoomStore()
         <FocusView />
       </div>
       <div v-else key="pool" class="overflow-hidden rounded-xl border border-border-hover bg-surface/20">
-        <ImageUploader />
-        <div class="border-t border-border" />
+        <template v-if="!lockedForMe">
+          <ImageUploader />
+          <div class="border-t border-border" />
+        </template>
         <TierPool />
       </div>
     </Transition>

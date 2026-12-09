@@ -25,27 +25,19 @@ function acknowledge() {
       v-if="visible"
       role="dialog"
       aria-label="Information cookies"
-      class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-md z-50 rounded-xl border border-border-hover bg-surface p-4 shadow-2xl"
+      class="fixed bottom-3 left-3 right-3 z-50 flex items-center gap-3 rounded-xl border border-border-hover bg-surface/95 px-3 py-2.5 shadow-2xl backdrop-blur sm:bottom-5 sm:left-5 sm:right-auto sm:max-w-sm"
     >
-      <div class="flex items-start gap-3">
-        <Cookie class="h-5 w-5 shrink-0 text-primary mt-0.5" />
-        <div class="min-w-0">
-          <p class="text-sm text-foreground font-medium mb-1">Cookies & vie privée</p>
-          <p class="text-xs leading-relaxed text-foreground-muted">
-            Un seul cookie, nécessaire pour rester connecté. La mesure d'audience (Umami) est
-            anonyme et sans cookie. Aucune publicité ciblée, aucun traceur tiers.
-            <router-link to="/legal?tab=privacy" class="text-primary hover:underline">En savoir plus</router-link>
-          </p>
-        </div>
-      </div>
-      <div class="mt-3 flex justify-end">
-        <button
-          class="rounded-lg bg-primary px-4 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover transition-colors"
-          @click="acknowledge"
-        >
-          J'ai compris
-        </button>
-      </div>
+      <Cookie class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+      <p class="min-w-0 flex-1 text-xs leading-snug text-foreground-muted">
+        Un seul cookie, pour rester connecté. Mesure d'audience anonyme, sans cookie.
+        <router-link to="/legal?tab=privacy" class="text-primary hover:underline">En savoir plus</router-link>
+      </p>
+      <button
+        class="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover transition-colors"
+        @click="acknowledge"
+      >
+        OK
+      </button>
     </div>
   </Transition>
 </template>

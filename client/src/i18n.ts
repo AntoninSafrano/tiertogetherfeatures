@@ -172,7 +172,7 @@ const fr = {
     launchHintBefore: 'Lance le Mode Vote — chaque élément est soumis au vote et tes viewers répondent dans le chat ',
     launchHintAfter: ', sans compte.',
     launchVote: 'Lancer le Mode Vote',
-    poolEmptyHint: "Ajoute d'abord des éléments dans le pool — le vote porte sur les éléments non classés.",
+    poolEmptyHint: "Ajoute d'abord des éléments à classer : le vote porte sur les éléments non classés.",
   },
   vote: {
     allVoted: 'Tous les elements ont ete votes !',
@@ -215,7 +215,7 @@ const fr = {
     notFound: 'Tier list introuvable',
     loadError: 'Impossible de charger la tier list',
     downloads: '{n} téléchargements',
-    items: '{n} items',
+    items: '{n} éléments',
     useTemplate: 'Utiliser comme modèle',
     cloning: 'Création...',
     report: 'Signaler',
@@ -224,8 +224,8 @@ const fr = {
     rankingAria: 'Classement',
     color: 'Couleur',
     deleteRow: 'Supprimer la ligne',
-    poolAria: "Pool d'éléments",
-    pool: 'Pool ({n} éléments)',
+    poolAria: 'Éléments non classés',
+    pool: 'Non classés ({n})',
     shareText: 'Découvre cette tier list : {title}',
   },
 }

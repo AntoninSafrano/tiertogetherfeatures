@@ -45,6 +45,16 @@ function sanitize(str: string, maxLen: number = 500): string {
   return str.replace(/[${}]/g, '').trim().slice(0, maxLen)
 }
 
+// Accent-insensitive title search: "pokemon" also finds "Pokémon".
+const ACCENT_CLASSES: Record<string, string> = {
+  a: '[aàáâäãå]', c: '[cç]', e: '[eéèêë]', i: '[iìíîï]', n: '[nñ]',
+  o: '[oòóôöõ]', u: '[uùúûü]', y: '[yýÿ]',
+}
+function searchPattern(raw: string, maxLen: number): string {
+  const base = sanitize(raw, maxLen).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  return [...base].map(ch => ACCENT_CLASSES[ch] ?? ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('')
+}
+
 const ALLOWED_CATEGORIES = new Set(['Gaming', 'Food', 'Anime', 'Music', 'Movies', 'Sports', 'Other'])
 
 const IMAGE_URL_RE = /^https:\/\/res\.cloudinary\.com\/dnbnhjbyy\//
@@ -161,8 +171,8 @@ router.get('/api/tierlists/public', async (req: Request, res: Response) => {
       filter.category = category
     }
     if (search) {
-      const escapedSearch = sanitize(search, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      if (escapedSearch) filter.title = { $regex: escapedSearch, $options: 'i' }
+      const pattern = searchPattern(search, 100)
+      if (pattern) filter.title = { $regex: pattern, $options: 'i' }
     }
 
     let sortObj: Record<string, 1 | -1> = { downloads: -1, createdAt: -1 }
@@ -678,8 +688,7 @@ router.get('/api/admin/tierlists', async (req: Request, res: Response) => {
     if (scope === 'public') filter.isPublic = true
     else if (scope === 'private') filter.isPublic = false
     if (typeof search === 'string' && search.trim()) {
-      const s = sanitize(search, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      filter.title = { $regex: s, $options: 'i' }
+      filter.title = { $regex: searchPattern(search, 80), $options: 'i' }
     }
     const tierlists = await TierListModel.find(filter)
       .sort({ updatedAt: -1 })

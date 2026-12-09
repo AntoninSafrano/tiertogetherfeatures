@@ -38,8 +38,11 @@ app.use(express.json({ limit: '512kb' }))
 app.use(cookieParser())
 app.use(passport.initialize())
 app.use(helmet({
+  // CSP and framing rules (frame-ancestors / X-Frame-Options, with the
+  // ?embed=true exception) are set by nginx in production.
   contentSecurityPolicy: false,
   crossOriginEmbedderPolicy: false,
+  frameguard: false,
 }))
 
 // ─── A04: Origin validation on state-changing requests ──────────────

@@ -70,6 +70,8 @@ async function fetchTierList() {
     }
     const data = await res.json()
     tierlist.value = data.tierlist
+    const name = data.tierlist?.title || ''
+    document.title = /tier ?list/i.test(name) ? `${name} — TierTogether` : `Tier list ${name} — TierTogether`
   } catch {
     error.value = t('tierlist.loadError')
   } finally {
