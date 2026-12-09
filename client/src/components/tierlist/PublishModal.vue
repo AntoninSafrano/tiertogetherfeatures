@@ -176,7 +176,7 @@ async function publish() {
               </div>
             </div>
             <div class="p-3">
-              <p class="font-bold text-sm text-foreground">{{ store.title }}</p>
+              <p class="font-bold text-sm text-foreground">{{ listTitle.trim() || store.title }}</p>
               <p class="text-xs text-foreground-muted">{{ store.rows.length }} tiers</p>
             </div>
           </div>

@@ -119,7 +119,7 @@ async function publishProblem(
     title: { $regex: titleRe },
   }).select('_id').lean()
   if (duplicate) {
-    return { status: 409, error: 'Une tier list publique avec ce titre existe déjà. Renomme-la avant de publier.' }
+    return { status: 409, error: 'Une tier list publique porte déjà ce titre : choisis-en un autre.' }
   }
   const totalItems =
     (tierList.pool?.length || 0) +
