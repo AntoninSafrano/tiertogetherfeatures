@@ -217,7 +217,7 @@ const displayError = computed(() => localError.value || authError.value)
                   <label class="text-[13px] font-medium text-foreground">Mot de passe</label>
                   <button
                     type="button"
-                    class="text-xs text-primary hover:underline"
+                    class="-my-2 px-1 py-2 text-xs text-primary hover:underline"
                     @click="step = 'forgot'; clearErrors()"
                   >
                     Oublié ?
@@ -235,7 +235,8 @@ const displayError = computed(() => localError.value || authError.value)
                   />
                   <button
                     type="button"
-                    class="absolute right-3 top-1/2 -translate-y-1/2 text-foreground-subtle hover:text-foreground-muted transition-colors"
+                    class="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-md text-foreground-subtle hover:text-foreground-muted transition-colors"
+                    :aria-label="showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'"
                     @click="showPassword = !showPassword"
                   >
                     <EyeOff v-if="showPassword" class="h-4 w-4" />
@@ -347,7 +348,8 @@ const displayError = computed(() => localError.value || authError.value)
                   />
                   <button
                     type="button"
-                    class="absolute right-3 top-1/2 -translate-y-1/2 text-foreground-subtle hover:text-foreground-muted transition-colors"
+                    class="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-md text-foreground-subtle hover:text-foreground-muted transition-colors"
+                    :aria-label="showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'"
                     @click="showPassword = !showPassword"
                   >
                     <EyeOff v-if="showPassword" class="h-4 w-4" />
@@ -541,7 +543,8 @@ const displayError = computed(() => localError.value || authError.value)
                   />
                   <button
                     type="button"
-                    class="absolute right-3 top-1/2 -translate-y-1/2 text-foreground-subtle hover:text-foreground-muted transition-colors"
+                    class="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-md text-foreground-subtle hover:text-foreground-muted transition-colors"
+                    :aria-label="showNewPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'"
                     @click="showNewPassword = !showNewPassword"
                   >
                     <EyeOff v-if="showNewPassword" class="h-4 w-4" />

@@ -131,7 +131,7 @@ async function publish() {
         <!-- Header -->
         <div class="flex items-center justify-between mb-4">
           <h3 class="text-lg font-bold text-foreground">{{ $t('publish.title') }}</h3>
-          <button class="p-1 rounded-lg hover:bg-surface-hover text-foreground-muted" @click="emit('close')">
+          <button class="-m-1 p-2 rounded-lg hover:bg-surface-hover text-foreground-muted" :aria-label="$t('common.close')" @click="emit('close')">
             <X class="h-4 w-4" />
           </button>
         </div>

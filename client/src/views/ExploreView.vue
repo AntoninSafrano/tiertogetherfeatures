@@ -391,12 +391,12 @@ onMounted(async () => {
         </div>
 
         <!-- Sort -->
-        <div class="flex items-center gap-2 mb-6">
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-6">
           <button
             v-for="s in sortOptions"
             :key="s.value"
             :class="[
-              'inline-flex items-center gap-1 rounded-full px-3 py-2 text-xs transition-colors',
+              'inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full px-3 py-2 text-xs transition-colors',
               activeSort === s.value
                 ? 'bg-surface-active text-foreground border border-border-hover'
                 : 'text-foreground-muted hover:text-foreground'
@@ -473,7 +473,7 @@ onMounted(async () => {
                 <router-link
                   v-if="tl.authorId && tl.authorDisplayName"
                   :to="{ name: 'profile', params: { id: tl.authorId } }"
-                  class="relative z-10 hover:text-primary transition-colors"
+                  class="relative z-10 -my-1.5 inline-block py-1.5 hover:text-primary transition-colors"
                 >
                   {{ $t('explore.byAuthor', { author: tl.authorDisplayName }) }}
                 </router-link>
@@ -490,24 +490,24 @@ onMounted(async () => {
                     type="button"
                     :aria-label="$t('explore.upvote')"
                     :aria-pressed="tl.userVote === 1"
-                    :class="['p-1.5 rounded-md transition-colors hover:bg-surface-hover hover:text-primary', tl.userVote === 1 ? 'text-primary' : '']"
+                    :class="['p-2 sm:p-1.5 rounded-md transition-colors hover:bg-surface-hover hover:text-primary', tl.userVote === 1 ? 'text-primary' : '']"
                     @click.stop.prevent="vote(tl, 1)"
                   >
                     <ThumbsUp class="h-3.5 w-3.5" />
                   </button>
-                  <span class="min-w-[1.25rem] text-center text-xs font-medium tabular-nums">{{ (tl.upvotes || 0) - (tl.downvotes || 0) }}</span>
+                  <span class="min-w-[1rem] text-center text-xs font-medium tabular-nums">{{ (tl.upvotes || 0) - (tl.downvotes || 0) }}</span>
                   <button
                     type="button"
                     :aria-label="$t('explore.downvote')"
                     :aria-pressed="tl.userVote === -1"
-                    :class="['p-1.5 rounded-md transition-colors hover:bg-surface-hover hover:text-red-400', tl.userVote === -1 ? 'text-red-400' : '']"
+                    :class="['p-2 sm:p-1.5 rounded-md transition-colors hover:bg-surface-hover hover:text-red-400', tl.userVote === -1 ? 'text-red-400' : '']"
                     @click.stop.prevent="vote(tl, -1)"
                   >
                     <ThumbsDown class="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
-                    class="p-1.5 rounded-md transition-colors hover:bg-surface-hover hover:text-primary"
+                    class="hidden sm:inline-flex p-1.5 rounded-md transition-colors hover:bg-surface-hover hover:text-primary"
                     :aria-label="sharedId === tl._id ? $t('common.linkCopied') : $t('common.share')"
                     :title="sharedId === tl._id ? $t('common.linkCopied') : $t('common.share')"
                     @click="shareTierList($event, tl)"
@@ -714,23 +714,23 @@ onMounted(async () => {
 
       <!-- Footer -->
       <footer class="border-t border-border mt-12 py-6 text-center text-xs text-foreground-subtle">
-        <nav :aria-label="$t('explore.footerNavAria')" class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 mb-4">
-          <router-link to="/tierlists/jeux-video" class="hover:text-foreground transition-colors">{{ $t('explore.footerGaming') }}</router-link>
+        <nav :aria-label="$t('explore.footerNavAria')" class="flex flex-wrap items-center justify-center gap-x-3 mb-2">
+          <router-link to="/tierlists/jeux-video" class="inline-block py-2 hover:text-foreground transition-colors">{{ $t('explore.footerGaming') }}</router-link>
           <span>&middot;</span>
-          <router-link to="/tierlists/anime" class="hover:text-foreground transition-colors">{{ $t('explore.footerAnime') }}</router-link>
+          <router-link to="/tierlists/anime" class="inline-block py-2 hover:text-foreground transition-colors">{{ $t('explore.footerAnime') }}</router-link>
           <span>&middot;</span>
-          <router-link to="/tierlists/musique" class="hover:text-foreground transition-colors">{{ $t('explore.footerMusic') }}</router-link>
+          <router-link to="/tierlists/musique" class="inline-block py-2 hover:text-foreground transition-colors">{{ $t('explore.footerMusic') }}</router-link>
           <span>&middot;</span>
-          <router-link to="/tierlists/films" class="hover:text-foreground transition-colors">{{ $t('explore.footerMovies') }}</router-link>
+          <router-link to="/tierlists/films" class="inline-block py-2 hover:text-foreground transition-colors">{{ $t('explore.footerMovies') }}</router-link>
           <span>&middot;</span>
-          <router-link to="/tierlists/sport" class="hover:text-foreground transition-colors">{{ $t('explore.footerSports') }}</router-link>
+          <router-link to="/tierlists/sport" class="inline-block py-2 hover:text-foreground transition-colors">{{ $t('explore.footerSports') }}</router-link>
           <span>&middot;</span>
-          <router-link to="/tierlists/cuisine" class="hover:text-foreground transition-colors">{{ $t('explore.footerFood') }}</router-link>
+          <router-link to="/tierlists/cuisine" class="inline-block py-2 hover:text-foreground transition-colors">{{ $t('explore.footerFood') }}</router-link>
         </nav>
-        <div class="flex items-center justify-center gap-4">
-          <router-link to="/legal" class="hover:text-foreground transition-colors">{{ $t('explore.footerLegal') }}</router-link>
+        <div class="flex flex-wrap items-center justify-center gap-x-4">
+          <router-link to="/legal" class="inline-block py-2 hover:text-foreground transition-colors">{{ $t('explore.footerLegal') }}</router-link>
           <span>&middot;</span>
-          <a href="mailto:support@tiertogether.fr" class="hover:text-foreground transition-colors">{{ $t('explore.footerContact') }}</a>
+          <a href="mailto:support@tiertogether.fr" class="inline-block py-2 hover:text-foreground transition-colors">{{ $t('explore.footerContact') }}</a>
           <span>&middot;</span>
           <span>&copy; 2026 TierTogether</span>
         </div>

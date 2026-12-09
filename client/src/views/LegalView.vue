@@ -237,8 +237,8 @@ const tabs = [
 
       <!-- Footer -->
       <footer class="border-t border-border mt-12 py-6 text-center text-xs text-foreground-subtle">
-        <div class="flex items-center justify-center gap-4">
-          <a href="mailto:support@tiertogether.fr" class="hover:text-foreground transition-colors">Contact</a>
+        <div class="flex flex-wrap items-center justify-center gap-x-4">
+          <a href="mailto:support@tiertogether.fr" class="inline-block py-2 hover:text-foreground transition-colors">Contact</a>
           <span>&middot;</span>
           <span>&copy; 2026 TierTogether</span>
         </div>

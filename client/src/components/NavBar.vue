@@ -29,23 +29,23 @@ onMounted(() => {
       </router-link>
 
       <!-- Desktop nav links + Auth -->
-      <div class="hidden sm:flex items-center gap-6">
+      <div class="hidden sm:flex items-center gap-2 lg:gap-4">
         <router-link
           to="/"
-          :class="['text-sm transition-colors', router.currentRoute.value.path === '/' ? 'font-semibold text-foreground' : 'font-medium text-foreground-muted hover:text-foreground']"
+          :class="['inline-flex min-h-10 items-center rounded-lg px-3 text-sm transition-colors', router.currentRoute.value.path === '/' ? 'font-semibold text-foreground' : 'font-medium text-foreground-muted hover:text-foreground']"
         >
           {{ $t('nav.explore') }}
         </router-link>
         <router-link
           to="/create"
-          :class="['text-sm transition-colors', router.currentRoute.value.path === '/create' ? 'font-semibold text-foreground' : 'font-medium text-foreground-muted hover:text-foreground']"
+          :class="['inline-flex min-h-10 items-center rounded-lg px-3 text-sm transition-colors', router.currentRoute.value.path === '/create' ? 'font-semibold text-foreground' : 'font-medium text-foreground-muted hover:text-foreground']"
         >
           {{ $t('nav.create') }}
         </router-link>
         <button
           type="button"
           :aria-label="$t('nav.switchLanguage')"
-          class="text-sm font-medium text-foreground-muted hover:text-foreground transition-colors"
+          class="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg px-2 text-sm font-medium text-foreground-muted hover:text-foreground transition-colors"
           @click="toggleLocale"
         >
           {{ locale === 'fr' ? 'EN' : 'FR' }}

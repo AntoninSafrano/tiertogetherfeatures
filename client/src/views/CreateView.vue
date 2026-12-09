@@ -203,7 +203,7 @@ function trySolo() {
 
         <!-- Bottom row -->
         <div class="flex items-center gap-8 text-sm">
-          <button class="flex items-center gap-2 text-foreground-muted hover:text-foreground transition-colors" @click="trySolo">
+          <button class="flex min-h-10 items-center gap-2 rounded-lg px-2 text-foreground-muted hover:text-foreground transition-colors" @click="trySolo">
             <Gamepad2 class="h-4 w-4" />
             {{ $t('create.solo') }}
           </button>

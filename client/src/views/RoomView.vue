@@ -198,24 +198,25 @@ function goHome() {
   />
 
   <!-- Main Room UI -->
-  <div v-else class="flex h-screen flex-col bg-background overflow-hidden">
+  <div v-else class="flex h-screen h-dvh flex-col bg-background overflow-hidden">
     <!-- Header -->
     <header class="flex items-center justify-between border-b border-border/50 bg-[#0D0D0D] px-4 sm:px-6 h-12 shrink-0">
       <!-- Left: Back + Room info -->
-      <div class="flex items-center gap-3">
+      <div class="flex min-w-0 items-center gap-2 sm:gap-3">
         <button
-          class="flex items-center justify-center h-8 w-8 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
+          class="flex shrink-0 items-center justify-center h-9 w-9 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
+          :aria-label="$t('room.backHome')"
           @click="goHome"
         >
           <ArrowLeft class="h-4 w-4" />
         </button>
-        <div class="flex items-center gap-2">
-          <span class="text-sm font-semibold text-foreground truncate max-w-[110px] sm:max-w-[200px]">{{ store.title || 'Tier List' }}</span>
+        <div class="flex min-w-0 items-center gap-2">
+          <span class="text-sm font-semibold text-foreground truncate max-w-[96px] min-[380px]:max-w-[130px] sm:max-w-[200px]">{{ store.title || 'Tier List' }}</span>
 
           <!-- Invite button + popover -->
           <div v-if="!isSolo" class="relative">
             <button
-              class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-primary-hover transition-colors shadow-sm shadow-primary/30"
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover transition-colors shadow-sm shadow-primary/30"
               @click.stop="showInvite = !showInvite"
             >
               <UserPlus class="h-3.5 w-3.5" />
@@ -275,10 +276,14 @@ function goHome() {
       <!-- Right: Toggle panel -->
       <button
         v-if="!isSolo"
-        class="flex items-center gap-2 h-8 px-3 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
+        class="flex shrink-0 items-center gap-1.5 sm:gap-2 h-9 px-2 sm:px-3 rounded-lg text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors"
+        :aria-expanded="panelOpen"
+        :aria-label="panelOpen ? $t('room.closePanel') : $t('room.openPanel')"
         @click="panelOpen = !panelOpen"
       >
-        <span class="text-xs font-medium">{{ $t('room.onlineCount', { n: store.users.length }) }}</span>
+        <Users class="h-4 w-4 sm:hidden" aria-hidden="true" />
+        <span class="text-xs font-medium tabular-nums sm:hidden">{{ store.users.length }}</span>
+        <span class="hidden text-xs font-medium sm:inline">{{ $t('room.onlineCount', { n: store.users.length }) }}</span>
         <PanelRightOpen v-if="!panelOpen" class="h-4 w-4" />
         <PanelRightClose v-else class="h-4 w-4" />
       </button>
@@ -318,7 +323,7 @@ function goHome() {
       >
         <aside
           v-if="panelOpen && !isSolo"
-          class="w-80 shrink-0 border-l border-border bg-[#0D0D0D] flex flex-col overflow-hidden relative max-sm:w-full max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-30"
+          class="w-80 shrink-0 border-l border-border bg-[#0D0D0D] flex flex-col overflow-hidden relative max-sm:w-full max-sm:absolute max-sm:inset-0 max-sm:z-30 max-sm:border-l-0"
         >
           <!-- Tabs -->
           <div class="flex border-b border-border shrink-0">

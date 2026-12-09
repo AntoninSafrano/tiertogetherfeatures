@@ -305,16 +305,16 @@ function formatDate(d: string): string {
       <!-- Profile header -->
       <section class="rounded-2xl border border-border bg-surface p-6 sm:p-8">
         <div class="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-          <div class="flex items-center gap-5">
+          <div class="flex min-w-0 items-center gap-4 sm:gap-5">
             <div
-              :class="['flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full',
+              :class="['flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 items-center justify-center overflow-hidden rounded-full',
                 user.avatar ? 'bg-surface-hover' : 'bg-primary']"
             >
               <img
                 v-if="user.avatar"
                 :src="user.avatar"
                 :alt="user.displayName"
-                class="h-20 w-20 rounded-full object-cover"
+                class="h-16 w-16 sm:h-20 sm:w-20 rounded-full object-cover"
                 referrerpolicy="no-referrer"
               />
               <span v-else class="text-2xl font-bold text-white">
@@ -324,9 +324,9 @@ function formatDate(d: string): string {
             <div class="min-w-0">
               <h1 class="truncate text-2xl font-bold text-foreground">{{ user.displayName }}</h1>
               <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-muted">
-                <span class="inline-flex items-center gap-1">
-                  <Mail class="h-3.5 w-3.5" />
-                  {{ user.email }}
+                <span class="inline-flex min-w-0 max-w-full items-center gap-1">
+                  <Mail class="h-3.5 w-3.5 shrink-0" />
+                  <span class="break-all">{{ user.email }}</span>
                 </span>
                 <span v-if="memberSince" class="inline-flex items-center gap-1">
                   <Calendar class="h-3.5 w-3.5" />
@@ -336,7 +336,7 @@ function formatDate(d: string): string {
             </div>
           </div>
 
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <button
               class="inline-flex items-center gap-2 rounded-lg border border-border-hover bg-surface-hover px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-active transition-colors"
               @click="openEditModal"

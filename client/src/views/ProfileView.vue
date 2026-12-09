@@ -85,7 +85,7 @@ onMounted(() => {
     <main class="mx-auto max-w-6xl px-4 sm:px-10 py-8">
       <!-- Back button -->
       <button
-        class="inline-flex items-center gap-1.5 text-sm text-foreground-muted hover:text-foreground transition-colors mb-6"
+        class="-ml-2 inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors mb-4"
         @click="router.push({ name: 'explore' })"
       >
         <ArrowLeft class="h-4 w-4" />
