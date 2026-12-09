@@ -471,16 +471,21 @@ router.post('/api/tierlists/:id/publish', async (req: Request, res: Response) =>
       return
     }
 
-    const { isPublic, category, coverImage } = req.body ?? {}
+    const { isPublic, category, coverImage, title } = req.body ?? {}
     const wantsPublic = isPublic !== false
+    const newTitle = typeof title === 'string' && title.trim() ? sanitize(title, 80) : tierList.title
 
     if (wantsPublic) {
-      const problem = await publishProblem(tierList, userId, tierList.title)
+      const problem = await publishProblem(tierList, userId, newTitle)
       if (problem) {
         res.status(problem.status).json({ error: problem.error })
         return
       }
+    } else if (newTitle !== tierList.title && (newTitle.length < 1 || containsBannedWord(newTitle))) {
+      res.status(400).json({ error: 'Titre invalide.' })
+      return
     }
+    tierList.title = newTitle
 
     const safeCategory = typeof category === 'string' && ALLOWED_CATEGORIES.has(category) ? category : 'Other'
 

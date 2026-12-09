@@ -25,6 +25,7 @@ const store = useRoomStore()
 const { user } = useAuth()
 
 const isPublic = ref(true)
+const listTitle = ref(store.title)
 const category = ref('Other')
 const isPublishing = ref(false)
 const error = ref('')
@@ -102,10 +103,11 @@ async function publish() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ isPublic: isPublic.value, category: category.value, coverImage: coverImage.value }),
+      body: JSON.stringify({ isPublic: isPublic.value, category: category.value, coverImage: coverImage.value, title: listTitle.value.trim() }),
     })
     const data = await res.json()
     if (data.success) {
+      if (listTitle.value.trim()) store.title = listTitle.value.trim()
       success.value = true
       setTimeout(() => emit('close'), 1500)
     } else {
@@ -213,6 +215,19 @@ async function publish() {
                 <img :src="img.url" :alt="img.label" class="w-full h-full object-cover" />
               </button>
             </div>
+          </div>
+
+          <!-- Title -->
+          <div class="mb-4">
+            <label for="publish-title" class="text-xs font-medium text-foreground-muted mb-2 block">Titre</label>
+            <input
+              id="publish-title"
+              v-model="listTitle"
+              type="text"
+              maxlength="80"
+              class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20"
+            />
+            <p class="mt-1 text-xs text-foreground-subtle">Tu partais d'un modèle ? Donne-lui un titre à toi, par exemple « Mes pizzas préférées ».</p>
           </div>
 
           <!-- Visibility -->
