@@ -21,6 +21,32 @@ import { verifyAuthToken, readCookie } from '../lib/authToken'
 import { containsBannedWord } from '../middleware/moderation'
 import { connectTwitchChat, disconnectTwitchChat, getTwitchChannel } from '../twitch/chatBridge'
 
+// ─── Per-room write queue ─────────────────────────────────────────
+// Every handler that changes a room does read → modify → save on the
+// whole document. Two players acting at the same moment made the second
+// save fail (Mongoose VersionError): the move was lost and the screens
+// drifted apart. All writes to one room now run one after the other.
+// (Single Node process: an in-memory queue is enough.)
+const roomQueues = new Map<string, Promise<unknown>>()
+
+function inRoomQueue<T>(roomId: string, task: () => Promise<T>): Promise<T> {
+  const previous = roomQueues.get(roomId) ?? Promise.resolve()
+  const run = previous.catch(() => {}).then(task)
+  const tail = run.catch(() => {})
+  roomQueues.set(roomId, tail)
+  void tail.then(() => {
+    if (roomQueues.get(roomId) === tail) roomQueues.delete(roomId)
+  })
+  return run
+}
+
+/** Socket events that write to the room document. */
+const ROOM_WRITE_EVENTS = new Set([
+  'item:move', 'item:create', 'item:skip', 'room:lock', 'room:toggle-focus',
+  'room:toggle-vote', 'vote:cast', 'room:reset', 'row:update', 'row:delete',
+  'row:reorder', 'row:add', 'twitch:connect', 'twitch:disconnect',
+])
+
 // A03: Sanitize user inputs — prevent NoSQL injection and XSS
 function sanitize(str: string, maxLen: number = 500): string {
   return str.replace(/[${}]/g, '').trim().slice(0, maxLen)
@@ -148,10 +174,10 @@ async function startNextVote(roomId: string, io: TypedServer): Promise<void> {
   const timer = setTimeout(() => {
     const activeVote = activeVotes.get(roomId)
     if (activeVote && (activeVote.votes.size > 0 || activeVote.twitchVotes.size > 0)) {
-      resolveVote(roomId, io)
+      void inRoomQueue(roomId, () => resolveVote(roomId, io)).catch((err) => console.error('[Vote] resolve failed:', err))
     } else {
       // No votes at all, skip item
-      startNextVote(roomId, io)
+      void inRoomQueue(roomId, () => startNextVote(roomId, io)).catch((err) => console.error('[Vote] next failed:', err))
     }
     voteTimers.delete(roomId)
   }, 30000)
@@ -226,11 +252,30 @@ async function resolveVote(roomId: string, io: TypedServer): Promise<void> {
 
   // Auto-start next vote after 2 seconds
   setTimeout(() => {
-    startNextVote(roomId, io)
+    void inRoomQueue(roomId, () => startNextVote(roomId, io)).catch((err) => console.error('[Vote] next failed:', err))
   }, 2000)
 }
 
 export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void {
+  // Route every room-writing event through that room's queue (see
+  // inRoomQueue). room:join writes too (clientId, host, author), keyed by
+  // the room it targets.
+  const rawOn = socket.on.bind(socket) as (event: string, handler: (...args: any[]) => unknown) => unknown
+  ;(socket as any).on = (event: string, handler: (...args: any[]) => unknown) => {
+    if (ROOM_WRITE_EVENTS.has(event)) {
+      return rawOn(event, (...args: any[]) => {
+        const roomId = socket.data.roomId
+        return roomId ? inRoomQueue(roomId, async () => handler(...args)) : handler(...args)
+      })
+    }
+    if (event === 'room:join') {
+      return rawOn(event, (...args: any[]) => {
+        const target = typeof args[0]?.roomId === 'string' ? args[0].roomId.trim().toUpperCase() : ''
+        return target ? inRoomQueue(target, async () => handler(...args)) : handler(...args)
+      })
+    }
+    return rawOn(event, handler)
+  }
 
   // ─── room:create ────────────────────────────────────────────────
   socket.on('room:create', async (data, callback) => {
@@ -534,6 +579,10 @@ export function registerRoomHandlers(io: TypedServer, socket: TypedSocket): void
     } catch (err) {
       console.error('[Room] Move failed:', err)
       socket.emit('error', 'Échec du déplacement de l\'élément')
+      // The client already moved the item on its screen: send it the real
+      // state so it does not stay out of sync with the others.
+      const fresh = await buildRoomState(io, roomId).catch(() => null)
+      if (fresh) socket.emit('room:state', fresh)
     }
   })
 
